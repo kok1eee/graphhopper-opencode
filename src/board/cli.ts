@@ -60,13 +60,13 @@ export function detailPayload(
   goalId: string,
   width: number,
   now: number,
-): { lines: string[]; repoName: string } | { error: string } {
+): { lines: string[]; flow: BoardGoal["flow"]; repoName: string } | { error: string } {
   const repo = resolve(repoPath);
   const board = readBoard([repo]);
   const goal = board.goals.find((g) => g.id === goalId);
   if (!goal) return { error: `${repo} に goal ${goalId} が無い` };
   const lines = formatDetail(goal, readDesign(repo, goalId), readGoalEvents(repo, goalId), { width, now });
-  return { lines, repoName: goal.repoName };
+  return { lines, flow: goal.flow, repoName: goal.repoName };
 }
 
 function main(): void {

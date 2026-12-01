@@ -14,6 +14,8 @@ export interface VerifyAngle {
   summary: string;
   /** drift の本文（指摘の中身）。clean は持たない */
   body?: string | null;
+  /** この観点を判定したモデル（記録にあるときだけ） */
+  model?: string | null;
 }
 
 export interface VerifySummary {
@@ -40,8 +42,28 @@ export interface BoardGoal {
   /** 自動継続が止まった理由（guard_pause / loop_stopped / eval_gave_up / goal_pause） */
   stop: { reason: string; at: string } | null;
   verify: VerifySummary | null;
+  /** ワークフローの位置と、どのモデルが担当したか（記録から組み立てる） */
+  flow: Flow;
   /** goals.json などが読めなかったときの説明 */
   error: string | null;
+}
+
+/** 詳細に出す「ワークフローのどのあたり」と「エージェント選択」 */
+export interface Flow {
+  /** 今の段階（state.json がこの goal を指していればその phase、無ければ最後の遷移の to） */
+  current: string | null;
+  /** phase イベント（新しい順・最大 5） */
+  transitions: { from: string; to: string; at: string }[];
+  /** コーダーのモデル（フェーズごとに最後の 1 件） */
+  coder: { phase: string; model: string }[];
+  /** 観点ごとの検証モデル */
+  verifier: { lens: string; level: string; model: string | null }[];
+  verifyRounds: number;
+  driftRounds: number;
+  attempts: number;
+  evalFails: number;
+  route: { route: string; diffLines: number } | null;
+  consulted: number;
 }
 
 export interface Board {
@@ -153,6 +175,13 @@ interface RawEvent {
   type?: unknown;
   goal?: unknown;
   reason?: unknown;
+  from?: unknown;
+  to?: unknown;
+  phase?: unknown;
+  level?: unknown;
+  ok?: unknown;
+  route?: unknown;
+  diff_lines?: unknown;
 }
 
 function readHistory(path: string): RawEvent[] {
@@ -214,6 +243,7 @@ export function readVerify(root: string, goalId: string, currentDiffHash?: strin
         level?: unknown;
         summary?: unknown;
         body?: unknown;
+        model?: unknown;
       }[];
     };
     const angles: VerifyAngle[] = [];
@@ -226,6 +256,7 @@ export function readVerify(root: string, goalId: string, currentDiffHash?: strin
         level: level === "clean" || level === "drift" ? level : "unknown",
         summary: str(r.summary) ?? "",
         body: str(r.body) ? stripVerdictBlock(str(r.body)!) : null,
+        model: str(r.model),
       });
     }
     // 計画（plan.entries）にあって結果が無い観点（まだ走っていない・判定できなかった）
@@ -304,10 +335,64 @@ export function readRepo(repoPath: string): { goals: BoardGoal[]; errors: string
       // 止まった理由は止まっている goal にだけ付ける（再開済みの goal に古い理由を出さない）
       stop: status === "paused" ? findStop(goalEvents) : null,
       verify,
+      flow: readFlow(goalEvents, verify, activeId === id ? str(state.phase) : null),
       error: null,
     });
   }
   return { goals: out, errors };
+}
+
+/** 記録から「ワークフローのどのあたり」と「どのモデルが担当したか」を組み立てる。
+ * 記録に無い項目は null / 0 で返す（古い goal や壊れた記録でも落とさない） */
+export function readFlow(
+  events: RawEvent[],
+  verify: VerifySummary | null,
+  currentPhase: string | null,
+): Flow {
+  const transitions: Flow["transitions"] = [];
+  const coder = new Map<string, string>();
+  let verifyRounds = 0;
+  let driftRounds = 0;
+  let attempts = 0;
+  let evalFails = 0;
+  let consulted = 0;
+  let route: Flow["route"] = null;
+  for (const e of events) {
+    const type = str(e.type);
+    if (type === "phase") {
+      const from = str(e.from);
+      const to = str(e.to);
+      const at = str(e.ts);
+      if (from && to && at) transitions.unshift({ from, to, at });
+    } else if (type === "cascade_switch") {
+      const to = str(e.to);
+      const phase = str(e.phase);
+      if (to && phase) coder.set(phase, to);
+    } else if (type === "verifier_verdict") {
+      verifyRounds++;
+      if (str(e.level) === "drift") driftRounds++;
+    } else if (type === "attempt") {
+      attempts++;
+      if (e.ok === false) evalFails++;
+    } else if (type === "router_check") {
+      const r = str(e.route);
+      if (r) route = { route: r, diffLines: typeof e.diff_lines === "number" ? e.diff_lines : 0 };
+    } else if (type === "invoke") {
+      consulted++;
+    }
+  }
+  return {
+    current: currentPhase ?? transitions[0]?.to ?? null,
+    transitions: transitions.slice(0, 5),
+    coder: [...coder].map(([phase, model]) => ({ phase, model })),
+    verifier: (verify?.angles ?? []).map((a) => ({ lens: a.lens, level: a.level, model: a.model ?? null })),
+    verifyRounds,
+    driftRounds,
+    attempts,
+    evalFails,
+    route,
+    consulted,
+  };
 }
 
 /** 詳細に出す 1 goal 分の history（時系列・そのまま） */

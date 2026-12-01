@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { detailPayload, listPayload } from "./cli";
-import type { Board, BoardGoal } from "./model";
+import { readFlow, type Board, type BoardGoal } from "./model";
 
 const NOW = Date.parse("2026-11-26T06:00:00Z");
 
@@ -21,6 +21,7 @@ function goal(over: Partial<BoardGoal>): BoardGoal {
     lastEventType: null,
     stop: null,
     verify: null,
+    flow: readFlow([], null, null),
     error: null,
     ...over,
   };
@@ -76,9 +77,16 @@ describe("board/cli: detail", () => {
     mkdirSync(join(root, ".graphhopper", "plans"), { recursive: true });
     writeFileSync(join(root, ".graphhopper", "goals.json"), JSON.stringify([{ id: "g-1", title: "題", status: "paused" }]));
     writeFileSync(join(root, ".graphhopper", "plans", "g-1.md"), "## 決めたこと\n- テスト\n");
+    writeFileSync(
+      join(root, ".graphhopper", "history.jsonl"),
+      JSON.stringify({ ts: "2026-11-26T05:00:00Z", type: "phase", goal: "g-1", from: "designing", to: "implementing" }) + "\n",
+    );
     const r = detailPayload(root, "g-1", 80, NOW);
     if ("error" in r) throw new Error(r.error);
     const text = r.lines.join("\n");
+    // 帯は構造化データでも渡す（アプリはこちらを描く）
+    expect(r.flow.current).toBe("implementing");
+    expect(text).toContain("designing → implementing");
     expect(text).toContain("題");
     expect(text).toContain("## 検証結果");
     expect(text).toContain("## 決定記録");

@@ -1,7 +1,7 @@
 /**
  * board の表示文字列を作る純粋関数。ANSI 色は付けない（TUI 側が行単位で色を足す）。
  */
-import type { BoardGoal, VerifySummary } from "./model";
+import type { BoardGoal, Flow, VerifySummary } from "./model";
 import { isStale } from "./model";
 
 /** 相対時刻。1 分未満は「いま」 */
@@ -140,6 +140,42 @@ export function formatVerify(v: VerifySummary | null, now: number, width = 80): 
   return out;
 }
 
+/** モデル名は長いので provider/ を落として読みやすくする */
+function shortModel(m: string): string {
+  const i = m.indexOf("/");
+  return i >= 0 ? m.slice(i + 1) : m;
+}
+
+/** 「ワークフローのどのあたり」と「エージェント選択」を数行にする。情報が無い行は出さない */
+export function formatFlow(f: Flow): string[] {
+  const out: string[] = [];
+  const path: string[] = [];
+  for (const t of [...f.transitions].reverse()) {
+    if (path[path.length - 1] !== t.from) path.push(t.from);
+    path.push(t.to);
+  }
+  if (path.length || f.current) {
+    out.push(`  ワークフロー: ${path.join(" → ")}${f.current ? `${path.length ? "、" : ""}今: ${f.current}` : ""}`);
+  }
+  const rounds: string[] = [];
+  if (f.verifyRounds) rounds.push(`検証 ${f.verifyRounds} 回${f.driftRounds ? `（要修正 ${f.driftRounds}）` : ""}`);
+  if (f.attempts) rounds.push(`attempt ${f.attempts} 回${f.evalFails ? `（eval 失敗 ${f.evalFails}）` : ""}`);
+  if (f.route) rounds.push(`route ${f.route.route}（${f.route.diffLines} 行）`);
+  if (f.consulted) rounds.push(`相談 ${f.consulted} 回`);
+  if (rounds.length) out.push(`  周回: ${rounds.join("・")}`);
+  if (f.coder.length) {
+    out.push(`  コーダー: ${f.coder.map((c) => `${c.phase}=${shortModel(c.model)}`).join(" / ")}`);
+  }
+  if (f.verifier.length) {
+    out.push(
+      `  検証: ${f.verifier
+        .map((v) => `${v.lens}=${v.level}${v.model ? `（${shortModel(v.model)}）` : ""}`)
+        .join(" / ")}`,
+    );
+  }
+  return out;
+}
+
 /** 詳細画面の行。designText は決定記録の本文、events は history の該当 goal 分 */
 export function formatDetail(
   g: BoardGoal,
@@ -153,6 +189,12 @@ export function formatDetail(
   lines.push(...wrap(g.title, w));
   lines.push(...wrap(`${g.repoName} / ${g.id} / ${statusLabel(g, opt.now)}${g.phase ? ` / ${g.phase}` : ""}`, w));
   if (g.stop) lines.push(...wrap(`止まった理由: ${g.stop.reason}（${ago(g.stop.at, opt.now)}）`, w));
+  const flow = formatFlow(g.flow);
+  if (flow.length) {
+    lines.push("");
+    lines.push("## ワークフロー");
+    for (const l of flow) lines.push(...wrap(l, w));
+  }
   lines.push("");
   lines.push("## 検証結果");
   for (const l of formatVerify(g.verify, opt.now, w)) lines.push(...wrap(l, w));

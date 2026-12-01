@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { ago, cells, formatDetail, formatList, formatVerify, truncCells, wrap } from "./render";
-import type { BoardGoal } from "./model";
+import { ago, cells, formatDetail, formatFlow, formatList, formatVerify, truncCells, wrap } from "./render";
+import { readFlow, type BoardGoal } from "./model";
 
 const NOW = Date.parse("2026-11-26T06:00:00Z");
 
@@ -16,6 +16,7 @@ const goal: BoardGoal = {
   lastEventAt: "2026-11-26T05:44:20.323Z",
   lastEventType: "angles_selected",
   stop: { reason: "stalls", at: "2026-11-26T05:00:00.000Z" },
+  flow: readFlow([], null, "polish"),
   verify: {
     at: "2026-11-26T05:46:04.993Z",
     angles: [
@@ -126,5 +127,61 @@ describe("board/render: 詳細", () => {
     expect(out).toEqual(["あああ", "あああ", "あああ", "あ"]);
     expect(wrap("abあc", 3)).toEqual(["ab", "あc"]);
     expect(wrap("x\n\ny", 3)).toEqual(["x", "", "y"]);
+  });
+});
+
+describe("board/render: ワークフロー", () => {
+  const flow = {
+    current: "polish",
+    transitions: [
+      { from: "implementing", to: "polish", at: "2026-11-26T05:00:00Z" },
+      { from: "designing", to: "implementing", at: "2026-11-26T04:00:00Z" },
+    ],
+    coder: [{ phase: "implementing", model: "opencode-go/deepseek-v4.1-flash" }],
+    verifier: [{ lens: "agreement", level: "clean", model: "claude-oauth/claude-sonnet-5-5" }],
+    verifyRounds: 2,
+    driftRounds: 1,
+    attempts: 2,
+    evalFails: 1,
+    route: { route: "polish", diffLines: 120 },
+    consulted: 1,
+  };
+
+  test("帯・周回・コーダー・検証を 1 行ずつ出す（provider は落とす）", () => {
+    const out = formatFlow(flow).join("\n");
+    expect(out).toContain("designing → implementing → polish");
+    expect(out).toContain("今: polish");
+    expect(out).toContain("検証 2 回（要修正 1）");
+    expect(out).toContain("attempt 2 回（eval 失敗 1）");
+    expect(out).toContain("route polish（120 行）");
+    expect(out).toContain("相談 1 回");
+    expect(out).toContain("implementing=deepseek-v4.1-flash");
+    expect(out).toContain("agreement=clean（claude-sonnet-5-5）");
+    expect(out).not.toContain("claude-oauth/");
+  });
+
+  test("情報が無ければ行を出さない", () => {
+    expect(
+      formatFlow({
+        current: null,
+        transitions: [],
+        coder: [],
+        verifier: [],
+        verifyRounds: 0,
+        driftRounds: 0,
+        attempts: 0,
+        evalFails: 0,
+        route: null,
+        consulted: 0,
+      }),
+    ).toEqual([]);
+  });
+
+  test("詳細の検証結果より前にワークフローが入る", () => {
+    const lines = formatDetail({ ...goal, flow }, null, [], { width: 100, now: NOW });
+    const wf = lines.indexOf("## ワークフロー");
+    const vr = lines.indexOf("## 検証結果");
+    expect(wf).toBeGreaterThan(-1);
+    expect(wf).toBeLessThan(vr);
   });
 });

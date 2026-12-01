@@ -10,11 +10,88 @@ const REPO = "/Users/tazawa-masayoshi/Documents/personal-dev/graphhopper-opencod
 const CLI = `${REPO}/src/board/cli.ts`;
 const DETAIL_WIDTH = 100;
 
+const PHASES = ["designing", "implementing", "polish", "done"];
+
+const shortModel = (m) => (m && m.includes("/") ? m.slice(m.indexOf("/") + 1) : m ?? "");
+
+/** 帯は構造化データで描くので、テキスト側の同じ節は落とす */
+function withoutFlow(lines) {
+  const i = lines.indexOf("## ワークフロー");
+  if (i < 0) return lines;
+  const j = lines.findIndex((l, k) => k > i && l.startsWith("## "));
+  return [...lines.slice(0, i), ...lines.slice(j < 0 ? lines.length : j)];
+}
+
+function flowSummary(f) {
+  const parts = [];
+  if (f.verifyRounds) parts.push(`検証 ${f.verifyRounds} 回${f.driftRounds ? `（要修正 ${f.driftRounds}）` : ""}`);
+  if (f.attempts) parts.push(`attempt ${f.attempts} 回${f.evalFails ? `（eval 失敗 ${f.evalFails}）` : ""}`);
+  if (f.route) parts.push(`route ${f.route.route}（${f.route.diffLines} 行）`);
+  if (f.consulted) parts.push(`相談 ${f.consulted} 回`);
+  return parts.join("・");
+}
+
 function statusColor(t, label) {
   if (label === "進行中") return t.working;
   if (label === "完了") return t.done;
   if (label === "停止(古)") return t.ansi1;
   return t.blocked;
+}
+
+/** ワークフローの帯と、コーダー・検証の表 */
+function flowView(f, goal, t) {
+  const cur = f.current ?? (goal?.status === "done" ? "done" : null);
+  const at = PHASES.indexOf(cur);
+  const chips = [];
+  PHASES.forEach((p, i) => {
+    const on = p === cur;
+    const past = at >= 0 && i < at;
+    chips.push(
+      div()
+        .px(6)
+        .py(2)
+        .rounded(5)
+        .text_size(11)
+        .text_color(on ? t.accent_foreground : past ? t.muted : t.dim)
+        .when(on, (el) => el.bg(t.accent).font_semibold())
+        .child(p),
+    );
+    if (i < PHASES.length - 1) chips.push(div().text_size(11).text_color(t.dim).child("→"));
+  });
+  const rows = [h_flex().gap(4).items_center().children(chips)];
+  const sum = flowSummary(f);
+  if (sum) rows.push(div().text_size(11).text_color(t.dim).child(sum));
+  if (f.coder.length) {
+    rows.push(
+      h_flex()
+        .gap(8)
+        .text_size(11)
+        .text_color(t.muted)
+        .child(div().w(56).text_color(t.dim).child("コーダー"))
+        .child(f.coder.map((c) => `${c.phase} ${shortModel(c.model)}`).join(" / ")),
+    );
+  }
+  if (f.verifier.length) {
+    rows.push(
+      h_flex()
+        .gap(8)
+        .text_size(11)
+        .text_color(t.muted)
+        .child(div().w(56).text_color(t.dim).child("検証"))
+        .child(
+          h_flex().gap(10).children(
+            f.verifier.map((v) =>
+              h_flex()
+                .gap(4)
+                .items_center()
+                .child(div().text_color(v.level === "drift" ? t.blocked : v.level === "clean" ? t.done : t.dim).child(v.lens))
+                .child(div().text_color(t.dim).child(shortModel(v.model) || v.level)),
+            ),
+          ),
+        ),
+    );
+  }
+  return v_flex().gap(4).flex_none().children(rows);
 }
 
 export default class GraphhopperBoard extends View {
@@ -105,13 +182,13 @@ export default class GraphhopperBoard extends View {
     if (!g || !this.bun) return;
     const key = `${g.repo}\0${g.id}`;
     cx.spawn(async (cx2) => {
-      let lines = null;
+      let next = null;
       let failure = null;
       try {
         const r = await exec(this.bun, [CLI, "detail", g.repo, g.id, String(DETAIL_WIDTH)], { cwd: REPO, timeout: 20_000 });
         const d = r.code === 0 ? JSON.parse(r.stdout) : null;
         if (!d) throw new Error((r.stderr || r.stdout || "").trim() || `exit ${r.code}`);
-        lines = d.error ? [`(${d.error})`] : d.lines;
+        next = d.error ? { lines: [`(${d.error})`] } : { lines: d.lines, flow: d.flow };
       } catch (e) {
         failure = `詳細を読めませんでした: ${e?.message ?? e}`;
       }
@@ -123,7 +200,7 @@ export default class GraphhopperBoard extends View {
         else this.detail = { lines: [`(${failure})`] };
       } else {
         this.error = null;
-        this.detail = { lines };
+        this.detail = next;
       }
       cx2.notify();
     });
@@ -211,11 +288,18 @@ export default class GraphhopperBoard extends View {
           .id("gh-detail")
           .flex_1()
           .min_h(0)
-          .overflow_y_scrollbar()
-          .font_family(mono)
-          .text_size(12)
-          .text_color(t.foreground)
-          .child(this.detail ? this.detail.lines.join("\n") : "読み込み中…")
+          .gap(6)
+          .when(Boolean(this.detail?.flow), (el) => el.child(flowView(this.detail.flow, this.detailGoal(), t)))
+          .child(
+            v_flex()
+              .flex_1()
+              .min_h(0)
+              .overflow_y_scrollbar()
+              .font_family(mono)
+              .text_size(12)
+              .text_color(t.foreground)
+              .child(this.detail ? withoutFlow(this.detail.lines).join("\n") : "読み込み中…"),
+          )
       : v_flex()
           .id("gh-list")
           .flex_1()

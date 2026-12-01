@@ -8,6 +8,7 @@ import {
   readBoard,
   readDesign,
   readGoalEvents,
+  readFlow,
   readRepo,
   sortGoals,
   visibleGoals,
@@ -219,6 +220,60 @@ describe("board/model: goal の読み取り", () => {
   });
 });
 
+describe("board/model: ワークフローとエージェント", () => {
+  test("phase の遷移・フェーズごとのコーダー・検証の回数を組み立てる", () => {
+    const events = [
+      { ts: "2026-11-26T01:00:01Z", type: "phase", goal: "g", from: "designing", to: "implementing" },
+      { ts: "2026-11-26T01:00:02Z", type: "cascade_switch", goal: "g", phase: "implementing", from: "a", to: "p/b" },
+      { ts: "2026-11-26T01:05:00Z", type: "router_check", goal: "g", route: "polish", diff_lines: 120 },
+      { ts: "2026-11-26T01:06:00Z", type: "phase", goal: "g", from: "implementing", to: "polish" },
+      { ts: "2026-11-26T01:07:00Z", type: "verifier_verdict", goal: "g", level: "drift" },
+      { ts: "2026-11-26T01:08:00Z", type: "verifier_verdict", goal: "g", level: "clean" },
+      { ts: "2026-11-26T01:09:00Z", type: "attempt", goal: "g", ok: false },
+      { ts: "2026-11-26T01:10:00Z", type: "attempt", goal: "g", ok: true },
+      { ts: "2026-11-26T01:11:00Z", type: "cascade_switch", goal: "g", phase: "implementing", to: "p/c" },
+      { ts: "2026-11-26T01:12:00Z", type: "invoke", goal: "g" },
+    ];
+    const verify = {
+      at: null,
+      angles: [{ lens: "agreement", level: "clean" as const, summary: "", model: "claude-oauth/claude-sonnet-5-5" }],
+      missing: [],
+      currentDiff: null,
+    };
+    const f = readFlow(events, verify, "polish");
+    expect(f.current).toBe("polish");
+    expect(f.transitions.map((t) => `${t.from}>${t.to}`)).toEqual(["implementing>polish", "designing>implementing"]);
+    expect(f.coder).toEqual([{ phase: "implementing", model: "p/c" }]);
+    expect(f.verifier).toEqual([{ lens: "agreement", level: "clean", model: "claude-oauth/claude-sonnet-5-5" }]);
+    expect([f.verifyRounds, f.driftRounds, f.attempts, f.evalFails, f.consulted]).toEqual([2, 1, 2, 1, 1]);
+    expect(f.route).toEqual({ route: "polish", diffLines: 120 });
+  });
+
+  test("記録が空なら null と 0（落ちない）", () => {
+    expect(readFlow([], null, null)).toEqual({
+      current: null,
+      transitions: [],
+      coder: [],
+      verifier: [],
+      verifyRounds: 0,
+      driftRounds: 0,
+      attempts: 0,
+      evalFails: 0,
+      route: null,
+      consulted: 0,
+    });
+  });
+
+  test("state.json が無ければ最後の遷移の to を今の段階にする", () => {
+    const f = readFlow(
+      [{ ts: "2026-11-26T01:00:01Z", type: "phase", goal: "g", from: "designing", to: "implementing" }],
+      null,
+      null,
+    );
+    expect(f.current).toBe("implementing");
+  });
+});
+
 describe("board/model: 並びと古さ", () => {
   const base = {
     repo: "/r",
@@ -230,6 +285,7 @@ describe("board/model: 並びと古さ", () => {
     lastEventType: null,
     stop: null,
     verify: null,
+    flow: readFlow([], null, null),
     error: null,
   };
   test("進行中 → 停止 → 完了、各中は新しい順", () => {
