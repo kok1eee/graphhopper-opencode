@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { roots } from "../../herdr-plugin/board";
+import { roots } from "./model";
 
 const saved = process.env["GH_BOARD_ROOTS"];
 afterEach(() => {

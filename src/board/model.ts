@@ -3,6 +3,7 @@
  * 読み取り専用。壊れた記録は「読めない」として返し、呼び出し側（TUI）を止めない。
  */
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 
 export type GoalStatus = "active" | "paused" | "done";
@@ -66,6 +67,24 @@ const SKIP_DIRS = new Set([
 export interface ScanRoot {
   dir: string;
   depth: number;
+}
+
+/** 探す先。GH_BOARD_ROOTS は `dir` か `dir=深さ` を `:` 区切りで並べる（上書き） */
+export function roots(env = process.env["GH_BOARD_ROOTS"]): ScanRoot[] {
+  if (env) {
+    return env
+      .split(":")
+      .filter(Boolean)
+      .map((item) => {
+        const m = /^(.*)=(\d+)$/.exec(item);
+        return m ? { dir: m[1]!, depth: Number(m[2]) } : { dir: item, depth: 3 };
+      });
+  }
+  const home = homedir();
+  return [
+    { dir: join(home, "Documents"), depth: 3 },
+    { dir: join(home, "dotfiles"), depth: 2 },
+  ];
 }
 
 /** `.graphhopper/` を持つリポジトリを探す。見つけた下も潜る（複数リポジトリの親自身が持つことがある）。

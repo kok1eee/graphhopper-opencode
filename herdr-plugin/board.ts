@@ -5,16 +5,14 @@
  * キー: ↑↓/jk 移動, Enter 詳細, Esc 戻る（一覧で押すと閉じる）, o 移動, d 完了も表示, r 更新, q 閉じる
  */
 import { spawnSync } from "node:child_process";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import {
   findRepos,
   readBoard,
   readDesign,
   readGoalEvents,
+  roots,
   visibleGoals,
   type BoardGoal,
-  type ScanRoot,
 } from "../src/board/model";
 import { formatDetail, formatList, type ListOptions } from "../src/board/render";
 import { moveToRepo, type Runner } from "../src/board/herdr";
@@ -28,24 +26,6 @@ const GREEN = "\x1b[32m";
 const YELLOW = "\x1b[33m";
 
 /** GH_BOARD_ROOTS は `dir` か `dir=深さ` を `:` 区切りで並べる */
-export function roots(): ScanRoot[] {
-  const env = process.env["GH_BOARD_ROOTS"];
-  if (env) {
-    return env
-      .split(":")
-      .filter(Boolean)
-      .map((item) => {
-        const m = /^(.*)=(\d+)$/.exec(item);
-        return m ? { dir: m[1]!, depth: Number(m[2]) } : { dir: item, depth: 3 };
-      });
-  }
-  const home = homedir();
-  return [
-    { dir: join(home, "Documents"), depth: 3 },
-    { dir: join(home, "dotfiles"), depth: 2 },
-  ];
-}
-
 const herdrRunner: Runner = (argv) => {
   const bin = process.env["HERDR_BIN_PATH"] ?? "herdr";
   const r = spawnSync(bin, argv, { encoding: "utf8" });

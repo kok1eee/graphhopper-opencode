@@ -1,0 +1,13 @@
+{
+  "place": "none",
+  "title": "graphhopper board",
+  "overlay": { "kind": "dialog", "width": 980, "height": 0.78 },
+  "palette": [
+    {
+      "title": "graphhopper board",
+      "command": "mod.open",
+      "args": { "name": "graphhopper-board" },
+      "words": "goals graphhopper 検証 停止"
+    }
+  ]
+}
