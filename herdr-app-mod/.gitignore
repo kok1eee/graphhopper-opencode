@@ -1,0 +1,4 @@
+# Herdr アプリが mod を読むときに自動で書き出すもの（毎バージョンで変わる）
+jsconfig.json
+*.d.ts
+node_modules/
