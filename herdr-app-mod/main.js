@@ -105,18 +105,26 @@ export default class GraphhopperBoard extends View {
     if (!g || !this.bun) return;
     const key = `${g.repo}\0${g.id}`;
     cx.spawn(async (cx2) => {
-      let lines;
+      let lines = null;
+      let failure = null;
       try {
         const r = await exec(this.bun, [CLI, "detail", g.repo, g.id, String(DETAIL_WIDTH)], { cwd: REPO, timeout: 20_000 });
         const d = r.code === 0 ? JSON.parse(r.stdout) : null;
         if (!d) throw new Error((r.stderr || r.stdout || "").trim() || `exit ${r.code}`);
         lines = d.error ? [`(${d.error})`] : d.lines;
       } catch (e) {
-        lines = [`(詳細を読めませんでした: ${e?.message ?? e})`];
+        failure = `詳細を読めませんでした: ${e?.message ?? e}`;
       }
       // 待っている間に別の goal を開いていたら、古い応答は捨てる
       if (this.detailKey !== key) return;
-      this.detail = { lines };
+      if (failure) {
+        // 読めていた本文は消さず、理由だけ出す
+        if (this.detail) this.error = failure;
+        else this.detail = { lines: [`(${failure})`] };
+      } else {
+        this.error = null;
+        this.detail = { lines };
+      }
       cx2.notify();
     });
   }
