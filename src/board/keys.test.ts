@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { takeKey } from "../../herdr-plugin/board";
+import { frame, takeKey } from "../../herdr-plugin/board";
 
 /** 溜まった入力を最後まで 1 キーずつ取り出す */
 function keys(input: string): string[] {
@@ -33,5 +33,16 @@ describe("board: キー入力の切り分け", () => {
 
   test("空文字は null", () => {
     expect(takeKey("")).toBeNull();
+  });
+});
+
+describe("board: 画面の組み立て", () => {
+  test("行末を消し、足りない行は空行で埋める", () => {
+    const f = frame(["あ", "bb"], 4);
+    expect(f.split("\r\n")).toEqual(["あ\x1b[K", "bb\x1b[K", "\x1b[K", "\x1b[K"]);
+  });
+
+  test("画面より多い行は切る", () => {
+    expect(frame(["a", "b", "c"], 2).split("\r\n")).toEqual(["a\x1b[K", "b\x1b[K"]);
   });
 });

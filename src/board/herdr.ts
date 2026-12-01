@@ -20,7 +20,6 @@ export interface RunResult {
 export type Runner = (argv: string[]) => RunResult;
 
 const ID_KEYS = ["workspace_id", "id"];
-const PATH_KEYS = ["cwd", "root_path", "worktree_path", "path", "directory"];
 const LABEL_KEYS = ["label", "name", "title"];
 
 function pick(obj: Record<string, unknown>, keys: string[]): string | null {
@@ -31,8 +30,29 @@ function pick(obj: Record<string, unknown>, keys: string[]): string | null {
   return null;
 }
 
-/** `herdr workspace list` の JSON からワークスペースを取り出す。
- * 応答の入れ子（result.workspaces など）が変わっても拾えるよう、木を歩いて形で判定する */
+/** 木を歩いて、predicate を通った最初の object を集める（応答の入れ子が変わっても拾えるように） */
+function walkObjects(root: unknown, pred: (o: Record<string, unknown>) => boolean): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  const walk = (v: unknown, depth: number): void => {
+    if (depth > 8 || !v) return;
+    if (Array.isArray(v)) {
+      for (const x of v) walk(x, depth + 1);
+      return;
+    }
+    if (typeof v !== "object") return;
+    const o = v as Record<string, unknown>;
+    if (pred(o)) {
+      out.push(o);
+      return;
+    }
+    for (const x of Object.values(o)) walk(x, depth + 1);
+  };
+  walk(root, 0);
+  return out;
+}
+
+/** `herdr workspace list` の JSON からワークスペースの id と名前を取り出す。
+ * cwd は応答に入らない（pane list から足す） */
 export function parseWorkspaceList(text: string): HerdrWorkspace[] {
   let root: unknown;
   try {
@@ -42,26 +62,50 @@ export function parseWorkspaceList(text: string): HerdrWorkspace[] {
   }
   const out: HerdrWorkspace[] = [];
   const seen = new Set<string>();
-  const walk = (v: unknown, depth: number): void => {
-    if (depth > 8 || !v) return;
-    if (Array.isArray(v)) {
-      for (const x of v) walk(x, depth + 1);
-      return;
-    }
-    if (typeof v !== "object") return;
-    const o = v as Record<string, unknown>;
+  for (const o of walkObjects(root, (x) => typeof x["workspace_id"] === "string")) {
     const id = pick(o, ID_KEYS);
-    const cwd = pick(o, PATH_KEYS);
-    // cwd を持つ object だけをワークスペースと見なす（id だけの入れ子を弾く）
-    if (id && cwd && !seen.has(id)) {
-      seen.add(id);
-      out.push({ id, cwd, label: pick(o, LABEL_KEYS) });
-      return;
-    }
-    for (const x of Object.values(o)) walk(x, depth + 1);
-  };
-  walk(root, 0);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, cwd: null, label: pick(o, LABEL_KEYS) });
+  }
   return out;
+}
+
+/** `herdr pane list` の JSON から、ワークスペースごとの作業フォルダを取り出す。
+ * そのワークスペースの根のペイン（<ws>:p1）を優先し、無ければ id 順で先頭のペインを使う */
+export function parsePaneCwds(text: string): Map<string, string> {
+  let root: unknown;
+  try {
+    root = JSON.parse(text);
+  } catch {
+    return new Map();
+  }
+  const best = new Map<string, { pane: string; cwd: string }>();
+  for (const o of walkObjects(
+    root,
+    (x) => typeof x["workspace_id"] === "string" && typeof x["cwd"] === "string" && typeof x["pane_id"] === "string",
+  )) {
+    const ws = o["workspace_id"] as string;
+    const pane = o["pane_id"] as string;
+    const cwd = o["cwd"] as string;
+    const cur = best.get(ws);
+    if (!cur || rankPane(pane, ws) < rankPane(cur.pane, ws)) best.set(ws, { pane, cwd });
+  }
+  const out = new Map<string, string>();
+  for (const [ws, v] of best) out.set(ws, v.cwd);
+  return out;
+}
+
+/** 根のペイン（<ws>:p1）が一番近い。番号が小さいほど近い */
+function rankPane(paneId: string, wsId: string): number {
+  const m = /:p(\d+)$/.exec(paneId);
+  if (!m) return 1e6;
+  return paneId.startsWith(`${wsId}:`) ? Number(m[1]) : 1000 + Number(m[1]);
+}
+
+/** workspace list と pane list を突き合わせて、cwd 付きのワークスペース一覧にする */
+export function mergeWorkspaces(list: HerdrWorkspace[], cwds: Map<string, string>): HerdrWorkspace[] {
+  return list.map((w) => ({ ...w, cwd: cwds.get(w.id) ?? w.cwd }));
 }
 
 function norm(p: string): string {
@@ -102,8 +146,11 @@ export function moveToRepo(
   run: Runner,
 ): MoveResult {
   const listed = run(["workspace", "list"]);
+  // workspace list には cwd が入らないので、ペインの作業フォルダから補う
+  const panes = listed.status === 0 ? run(["pane", "list"]) : { status: 1, stdout: "", stderr: "" };
   if (listed.status === 0) {
-    const hit = findWorkspace(parseWorkspaceList(listed.stdout), repoPath);
+    const cwds = panes.status === 0 ? parsePaneCwds(panes.stdout) : new Map<string, string>();
+    const hit = findWorkspace(mergeWorkspaces(parseWorkspaceList(listed.stdout), cwds), repoPath);
     if (hit) {
       const focused = run(["workspace", "focus", hit.id]);
       if (focused.status === 0) return { action: "focused", id: hit.id, message: `${hit.label ?? repoName} に移りました` };

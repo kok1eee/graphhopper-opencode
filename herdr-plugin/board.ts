@@ -108,6 +108,14 @@ function detailLines(g: BoardGoal, width: number): string[] {
   return lines;
 }
 
+/** 画面のフレーム文字列。各行の行末を消して、前の画面の文字が右に残らないようにする。
+ * 改行は \r\n（端末が変換しなくても左端に戻す） */
+export function frame(lines: string[], rows: number): string {
+  const out = lines.slice(0, Math.max(0, rows));
+  while (out.length < rows) out.push("");
+  return out.map((l) => `${l}\x1b[K`).join("\r\n");
+}
+
 function draw(v: View): void {
   const { cols, rows } = termSize();
   const now = Date.now();
@@ -143,7 +151,8 @@ function draw(v: View): void {
     out.push("", v.msg ? `\x1b[36m${v.msg}${RESET}` : `${DIM}↑↓ スクロール / o ワークスペースへ / Esc 一覧へ / r 更新 / q 閉じる${RESET}`);
   }
   while (out.length < rows) out.push("");
-  process.stdout.write(`\x1b[H${out.slice(0, rows).join("\n")}${RESET}\x1b[J`);
+  // 行末を消す（前の画面の残りを消す）。改行は \r\n で確実に左端へ戻す
+  process.stdout.write(`\x1b[H${frame(out, rows)}${RESET}\x1b[J`);
 }
 
 /** 溜まった入力を 1 キーずつ取り出す。エスケープの途中なら null（続きを待つ） */
