@@ -101,3 +101,27 @@ describe("board/cli: detail", () => {
     expect("error" in r && r.error).toContain("nope");
   });
 });
+
+describe("board/cli: archive", () => {
+  test("archive サブコマンドが結果を JSON で返す", () => {
+    const root = mkdtempSync(join(tmpdir(), "board-cli-archive-"));
+    mkdirSync(join(root, ".graphhopper", "plans"), { recursive: true });
+    writeFileSync(join(root, ".graphhopper", "goals.json"), JSON.stringify({ goals: [{ id: "g-1", title: "題", status: "paused" }], active: null }));
+    writeFileSync(join(root, ".graphhopper", "state.json"), JSON.stringify({ goal_id: null, phase: "designing" }));
+    const r = Bun.spawnSync(["bun", "src/board/cli.ts", "archive", root, "g-1"], { cwd: join(import.meta.dir, "..", "..") });
+    const d = JSON.parse(r.stdout.toString());
+    expect(d.ok).toBe(true);
+    expect(d.archived[0]).toContain(join("plans", "archive", "g-1.goal.json"));
+  });
+
+  test("進行中は ok:false と理由を返す", () => {
+    const root = mkdtempSync(join(tmpdir(), "board-cli-archive2-"));
+    mkdirSync(join(root, ".graphhopper"), { recursive: true });
+    writeFileSync(join(root, ".graphhopper", "goals.json"), JSON.stringify({ goals: [{ id: "g-1", title: "題", status: "active" }], active: "g-1" }));
+    writeFileSync(join(root, ".graphhopper", "state.json"), JSON.stringify({ goal_id: "g-1", phase: "implementing" }));
+    const r = Bun.spawnSync(["bun", "src/board/cli.ts", "archive", root, "g-1"], { cwd: join(import.meta.dir, "..", "..") });
+    const d = JSON.parse(r.stdout.toString());
+    expect(d.ok).toBe(false);
+    expect(d.reason).toContain("進行中");
+  });
+});

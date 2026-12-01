@@ -1509,6 +1509,35 @@ export function archiveGoalFiles(root: string, goalId: string): void {
   }
 }
 
+export interface DeleteGoalResult {
+  ok: boolean;
+  reason?: string;
+  archived: string[];
+}
+
+/** goal を goals.json から外して片付ける。plans/todos は archive/ へ移し、tmp の検証・診断・
+ * 退避 diff は消す。history.jsonl は触らない（追記ログ）。進行中の goal は対象外。
+ * goals.json が壊れているときは writeGoals が拒否し、entry は残る（やり直せる） */
+export function deleteGoal(root: string, goalId: string): DeleteGoalResult {
+  if (!/^g-[0-9a-z]+$/.test(goalId)) return { ok: false, reason: "goal id の形が違う", archived: [] };
+  const goals = readGoals(root);
+  const goal = goals.goals.find((g) => g.id === goalId);
+  if (!goal) return { ok: false, reason: "goals.json にその goal が無い", archived: [] };
+  if (goals.active === goalId || readState(root).goal_id === goalId) {
+    return { ok: false, reason: "進行中の goal は消せない（先に完了か停止にする）", archived: [] };
+  }
+  // 外した entry を archive に残す（タイトル・状態・スコアを後から読める）
+  const record = join(dir(root), "plans", "archive", `${goalId}.goal.json`);
+  mkdirSync(dirname(record), { recursive: true });
+  writeFileSync(record, JSON.stringify({ ...goal, deleted_at: new Date().toISOString() }, null, 2), "utf8");
+  archiveGoalFiles(root, goalId);
+  removeStashedDiff(root, goalId);
+  removeDiag(root, goalId);
+  removeVerifyResults(root, goalId);
+  writeGoals(root, { ...goals, goals: goals.goals.filter((g) => g.id !== goalId) });
+  return { ok: true, archived: [record] };
+}
+
 /** goal出来栄えの機械採点。history由来の機械事実のみで計算し、人手採点はしない（v1）。
  * 内訳を残すため式の調整はこの関数のみ変える */
 export function computeGoalScore(root: string, goalId: string): GoalScore {

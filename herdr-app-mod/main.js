@@ -103,6 +103,8 @@ export default class GraphhopperBoard extends View {
     this.at = 0;
     this.showDone = false;
     this.loading = false;
+    this.confirmArchive = false;
+    this.notice = "";
     this.handle = cx.focus_handle();
     this.bun = null;
     if (checking()) return;
@@ -175,6 +177,8 @@ export default class GraphhopperBoard extends View {
   openDetail(g, cx) {
     this.detailKey = `${g.repo}\0${g.id}`;
     this.detail = null;
+    this.confirmArchive = false;
+    this.notice = "";
     this.loadDetail(g, cx);
   }
 
@@ -206,6 +210,29 @@ export default class GraphhopperBoard extends View {
     });
   }
 
+  /** goals.json から外して plans/todos を archive へ移す（CLI が実体） */
+  archiveGoal(g, cx) {
+    if (!g || !this.bun) return;
+    this.confirmArchive = false;
+    cx.spawn(async (cx2) => {
+      try {
+        const r = await exec(this.bun, [CLI, "archive", g.repo, g.id], { cwd: REPO, timeout: 20_000 });
+        const d = r.code === 0 ? JSON.parse(r.stdout) : null;
+        if (!d) throw new Error((r.stderr || r.stdout || "").trim() || `exit ${r.code}`);
+        if (!d.ok) throw new Error(d.reason ?? "理由不明");
+        this.notice = `${g.repoName} の ${g.id} を archive へ移しました`;
+        this.detailKey = null;
+        this.detail = null;
+        // 一覧はすぐ実物から外す（読み込み中でも古い行を残さない）
+        if (this.data) this.data = { ...this.data, goals: this.data.goals.filter((x) => x.id !== g.id || x.repo !== g.repo) };
+        this.load(cx2);
+      } catch (e) {
+        this.error = `片付けられませんでした: ${e?.message ?? e}`;
+      }
+      cx2.notify();
+    });
+  }
+
   /** そのリポジトリのスペースへ。無ければシェル 1 枚で作る */
   openSpace(g) {
     if (!g) return;
@@ -222,14 +249,16 @@ export default class GraphhopperBoard extends View {
     const g = goals[this.at];
     const mono = settings().font_family ?? "JetBrains Mono";
     const inDetail = Boolean(this.detailKey);
+    // 詳細では表示中の goal、一覧では選択中の行を対象にする
+    const cur = inDetail ? this.detailGoal() : g;
 
-    const button = (label, on) =>
+    const button = (label, on, color) =>
       h_flex()
         .px(8)
         .py(3)
         .rounded(6)
         .text_size(12)
-        .text_color(t.muted)
+        .text_color(color ?? t.muted)
         .cursor_pointer()
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_click(on)
@@ -253,7 +282,15 @@ export default class GraphhopperBoard extends View {
         this.detail = null;
         cx2.notify();
       })))
-      .when(Boolean(g), (el) => el.child(button("スペースへ", () => this.openSpace(g))))
+      .when(Boolean(cur), (el) => el.child(button("スペースへ", () => this.openSpace(cur))))
+      .when(Boolean(cur) && cur.status !== "active", (el) =>
+        el.child(
+          button("archive へ", (_e, cx2) => {
+            this.confirmArchive = true;
+            cx2.notify();
+          }, t.blocked),
+        ),
+      )
       .child(button("更新", (_e, cx2) => this.load(cx2)))
       .child(button("閉じる", () => this.close()));
 
@@ -307,17 +344,31 @@ export default class GraphhopperBoard extends View {
           .overflow_y_scrollbar()
           .children(goals.length ? goals.map(row) : [div().p(10).text_size(12).text_color(t.dim).child("該当する goal がありません（d で完了も表示）")]);
 
-    const footer = h_flex()
-      .flex_none()
-      .gap(12)
-      .items_center()
-      .text_size(11)
-      .text_color(t.dim)
-      .when(Boolean(this.error), (el) => el.child(div().text_color(t.blocked).child(this.error)))
-      .when(!this.error && Boolean(this.data?.errors?.length), (el) =>
-        el.child(div().child(`読めない記録 ${this.data.errors.length} 件（例: ${this.data.errors[0]}）`)))
-      .child(div().flex_1())
-      .child(div().child("↑↓ 移動 / Enter 詳細 / o スペースへ / d 完了表示 / r 更新 / Esc 閉じる"));
+    const footer = this.confirmArchive
+      ? h_flex()
+          .flex_none()
+          .gap(10)
+          .items_center()
+          .text_size(11.5)
+          .text_color(t.foreground)
+          .child(div().flex_1().child("本当に archive へ移しますか？（plans・todos は archive/ へ移り、history は残ります）"))
+          .child(button("やめる", (_e, cx2) => {
+            this.confirmArchive = false;
+            cx2.notify();
+          }))
+          .child(button("はい", (_e, cx2) => this.archiveGoal(cur, cx2), t.blocked))
+      : h_flex()
+          .flex_none()
+          .gap(12)
+          .items_center()
+          .text_size(11)
+          .text_color(t.dim)
+          .when(Boolean(this.error), (el) => el.child(div().text_color(t.blocked).child(this.error)))
+          .when(!this.error && Boolean(this.notice), (el) => el.child(div().text_color(t.accent).child(this.notice)))
+          .when(!this.error && Boolean(this.data?.errors?.length), (el) =>
+            el.child(div().child(`読めない記録 ${this.data.errors.length} 件（例: ${this.data.errors[0]}）`)))
+          .child(div().flex_1())
+          .child(div().child("↑↓ 移動 / Enter 詳細 / o スペースへ / d 完了表示 / r 更新 / Esc 閉じる"));
 
     return v_flex()
       .id("gh-board")
@@ -330,7 +381,8 @@ export default class GraphhopperBoard extends View {
       .on_key_down((e, cx2) => {
         const k = e.key;
         if (k === "escape") {
-          if (inDetail) {
+          if (this.confirmArchive) this.confirmArchive = false;
+          else if (inDetail) {
             this.detailKey = null;
             this.detail = null;
           } else {

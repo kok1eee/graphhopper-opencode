@@ -5,9 +5,11 @@
  *
  *   bun src/board/cli.ts list
  *   bun src/board/cli.ts detail <repo> <goalId> [width]
+ *   bun src/board/cli.ts archive <repo> <goalId>   （goals.json から外して plans/todos を archive へ）
  */
 import { resolve } from "node:path";
 import { findRepos, readBoard, readDesign, readGoalEvents, roots, sortGoals, type BoardGoal } from "./model";
+import { deleteGoal } from "../state";
 import { ago, formatDetail, statusLabel } from "./render";
 
 interface ListGoal {
@@ -74,6 +76,11 @@ function main(): void {
   const now = Date.now();
   if (cmd === "list") {
     process.stdout.write(JSON.stringify(listPayload(readBoard(findRepos(roots())), now)));
+    return;
+  }
+  if (cmd === "archive") {
+    if (!a || !b) throw new Error("usage: cli.ts archive <repo> <goalId>");
+    process.stdout.write(JSON.stringify(deleteGoal(resolve(a), b)));
     return;
   }
   if (cmd === "detail") {
