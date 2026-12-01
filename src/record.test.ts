@@ -20,10 +20,27 @@ describe("checkDecisionRecord", () => {
   });
   test("雛形に「一言で」「誰が・どの場面で」があり、## 見出しは 3 つのまま", () => {
     const t = recordTemplate("g-1", "t");
-    expect(t).toContain("一言で:");
-    expect(t).toContain("誰が・どの場面で:");
-    expect(t).toContain("削ると:");
-    expect(t.split("\n").filter((l) => l.startsWith("## "))).toHaveLength(3);
+    const lines = t.split("\n");
+    // 2 行は「## 決めたこと」より前（タイトルの下）にある
+    const intro = lines.findIndex((l) => l.startsWith("一言で:"));
+    const who = lines.findIndex((l) => l.startsWith("誰が・どの場面で:"));
+    const firstSection = lines.findIndex((l) => l.startsWith("## "));
+    expect(intro).toBeGreaterThan(0);
+    expect(who).toBeGreaterThan(intro);
+    expect(who).toBeLessThan(firstSection);
+    // 決定の書き方の指示に「削ると:」が含まれる
+    expect(t).toContain("「削ると: 何が壊れるか」");
+    expect(lines.filter((l) => l.startsWith("## "))).toHaveLength(3);
+  });
+
+  test("雛形を埋めた記録は検査を通る（2 行を足しても門番は変わらない）", () => {
+    const filled = recordTemplate("g-1", "t")
+      .replace("（この goal を 1 文で。軸になる言葉を 1 つ含める）", "一言で: 聞き方を変える")
+      .replace("（使う人と状況。機能の形より先に決める）", "誰が・どの場面で: goal を立てるとき")
+      .replace(/^（ユーザーと合意した内容.*$/m, "- 質問は 1 回に 1〜2 項目にする")
+      .replace(/^（この goal で変えないもの.*$/m, "- 過去の決定記録は書き換えない")
+      .replace(/^（テスト・コマンド・目視など.*$/m, "- bun test が通る");
+    expect(checkDecisionRecord(filled)).toEqual([]);
   });
   test("見出しが欠けると拒否", () => {
     const p = checkDecisionRecord(ok.replace("## やらないこと", "## 別の節"));

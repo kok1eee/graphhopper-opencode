@@ -603,12 +603,13 @@ describe("continuationText 3段階文面", () => {
     expect(d).toContain("質問");
     expect(d).toContain("決めたこと");
     expect(d).toContain("graphhopper-advisor");
-    // grilling の見直し（g-mx5bywcd）: 1〜2 項目・代案の理由・誰が使うか・削ったら何が壊れるか・推測しない
-    expect(d).toContain("1 回に 1〜2 項目");
-    expect(d).toContain("採らない案");
-    expect(d).toContain("誰が・どの場面で使うか");
-    expect(d).toContain("削ったら何が壊れるか");
-    expect(d).toContain("推測で書かない");
+    // grilling の見直し（g-mx5bywcd）: 6 要素を、意図が分かる長さで見る
+    expect(d).toContain("1 回に 1〜2 項目だけ質問し");           // 1 回に聞く量
+    expect(d).toContain("採らない案とその理由を 1 行書く");        // 代案
+    expect(d).toContain("誰が・どの場面で使うか」を確定してから");  // 使う場面を先に
+    expect(d).toContain("削ったら何が壊れるか」を 1 行添える");     // 根拠
+    expect(d).toContain("軸になる言葉（一言で）と、ユーザーの言い回しの引用"); // 言葉を残す
+    expect(d).toContain("記録に無いことは推測で書かない");          // 推測しない
     expect(d).not.toContain("critic");
     expect(g.PHASE_ACTION["implementing"]).not.toContain("design.md");
     expect(g.PHASE_ACTION["polish"]).not.toContain("escalated");
