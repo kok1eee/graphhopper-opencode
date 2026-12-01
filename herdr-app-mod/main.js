@@ -25,7 +25,7 @@ export default class GraphhopperBoard extends View {
     this.detailKey = null;
     this.at = 0;
     this.showDone = false;
-    this.busy = false;
+    this.loading = false;
     this.handle = cx.focus_handle();
     this.bun = null;
     if (checking()) return;
@@ -68,12 +68,13 @@ export default class GraphhopperBoard extends View {
   }
 
   load(cx) {
-    if (!this.bun) return;
+    // 連打・タイマーの重なりで exec を積まない（1 本だけ走らせる）
+    if (!this.bun || this.loading) return;
+    this.loading = true;
+    cx.notify();
     cx.spawn(async (cx2) => {
-      this.busy = true;
-      cx2.notify();
       try {
-        const r = await exec(this.bun, [CLI, "list"], { cwd: REPO });
+        const r = await exec(this.bun, [CLI, "list"], { cwd: REPO, timeout: 20_000 });
         if (r.code !== 0) throw new Error((r.stderr || r.stdout || "").trim() || `exit ${r.code}`);
         this.data = JSON.parse(r.stdout);
         this.error = null;
@@ -81,10 +82,12 @@ export default class GraphhopperBoard extends View {
         // 詳細を開いたまま更新したら、その goal を引き直す
         if (this.detailKey) this.loadDetail(this.detailGoal(), cx2);
       } catch (e) {
+        // 一度読めていれば、古い一覧を残したまま理由だけ出す（詳細の本文は消さない）
         this.error = `${e?.message ?? e}`.slice(0, 400);
+      } finally {
+        this.loading = false;
+        cx2.notify();
       }
-      this.busy = false;
-      cx2.notify();
     });
   }
 
@@ -99,16 +102,21 @@ export default class GraphhopperBoard extends View {
   }
 
   loadDetail(g, cx) {
-    if (!g) return;
+    if (!g || !this.bun) return;
+    const key = `${g.repo}\0${g.id}`;
     cx.spawn(async (cx2) => {
+      let lines;
       try {
-        const r = await exec(this.bun, [CLI, "detail", g.repo, g.id, String(DETAIL_WIDTH)], { cwd: REPO });
+        const r = await exec(this.bun, [CLI, "detail", g.repo, g.id, String(DETAIL_WIDTH)], { cwd: REPO, timeout: 20_000 });
         const d = r.code === 0 ? JSON.parse(r.stdout) : null;
         if (!d) throw new Error((r.stderr || r.stdout || "").trim() || `exit ${r.code}`);
-        this.detail = d.error ? { lines: [`(${d.error})`] } : d;
+        lines = d.error ? [`(${d.error})`] : d.lines;
       } catch (e) {
-        this.detail = { lines: [`(詳細を読めませんでした: ${e?.message ?? e})`] };
+        lines = [`(詳細を読めませんでした: ${e?.message ?? e})`];
       }
+      // 待っている間に別の goal を開いていたら、古い応答は捨てる
+      if (this.detailKey !== key) return;
+      this.detail = { lines };
       cx2.notify();
     });
   }
@@ -153,7 +161,7 @@ export default class GraphhopperBoard extends View {
           .text_color(t.dim)
           .child(`${goals.length} goals / ${this.data?.repos ?? "?"} repos${this.showDone ? " / 完了も表示" : ""}`),
       )
-      .when(this.busy, (el) => el.child(div().text_size(12).text_color(t.dim).child("読み込み中…")))
+      .when(this.loading, (el) => el.child(div().text_size(12).text_color(t.dim).child("読み込み中…")))
       .child(div().flex_1())
       .when(inDetail, (el) => el.child(button("← 一覧へ", (_e, cx2) => {
         this.detailKey = null;
