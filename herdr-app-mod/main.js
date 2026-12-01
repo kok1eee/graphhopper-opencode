@@ -4,7 +4,7 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, theme, run, spaces, props, closeOverlay, checking, settings, window } from "herdr";
+import { exec, theme, run, spaces, props, closeOverlay, checking, settings, window, home } from "herdr";
 
 const REPO = "/Users/tazawa-masayoshi/Documents/personal-dev/graphhopper-opencode";
 const CLI = `${REPO}/src/board/cli.ts`;
@@ -27,10 +27,34 @@ export default class GraphhopperBoard extends View {
     this.showDone = false;
     this.busy = false;
     this.handle = cx.focus_handle();
+    this.bun = null;
     if (checking()) return;
-    this.load(cx);
+    this.resolveBun(cx);
     cx.timer.every(60_000, (cx2) => {
-      if (window()?.visible !== false) this.load(cx2);
+      if (this.bun && window()?.visible !== false) this.load(cx2);
+    });
+  }
+
+  /** GUI アプリの PATH に bun があるとは限らないので、ログインシェルと候補から探す */
+  resolveBun(cx) {
+    cx.spawn(async (cx2) => {
+      const candidates = [];
+      try {
+        const r = await exec("sh", ["-lc", "command -v bun"], { timeout: 10_000 });
+        if (r.code === 0) candidates.push(r.stdout.trim().split("\n").pop());
+      } catch {}
+      candidates.push(`${home()}/.local/share/mise/shims/bun`, "/opt/homebrew/bin/bun", "/usr/local/bin/bun");
+      for (const c of candidates.filter(Boolean)) {
+        try {
+          if ((await exec(c, ["--version"], { timeout: 10_000 })).code === 0) {
+            this.bun = c;
+            break;
+          }
+        } catch {}
+      }
+      if (!this.bun) this.error = "bun が見つかりません（ログインシェルの PATH・mise の shims・/opt/homebrew/bin を試しました）";
+      cx2.notify();
+      if (this.bun) this.load(cx2);
     });
   }
 
@@ -44,11 +68,12 @@ export default class GraphhopperBoard extends View {
   }
 
   load(cx) {
+    if (!this.bun) return;
     cx.spawn(async (cx2) => {
       this.busy = true;
       cx2.notify();
       try {
-        const r = await exec("bun", [CLI, "list"], { cwd: REPO });
+        const r = await exec(this.bun, [CLI, "list"], { cwd: REPO });
         if (r.code !== 0) throw new Error((r.stderr || r.stdout || "").trim() || `exit ${r.code}`);
         this.data = JSON.parse(r.stdout);
         this.error = null;
@@ -77,7 +102,7 @@ export default class GraphhopperBoard extends View {
     if (!g) return;
     cx.spawn(async (cx2) => {
       try {
-        const r = await exec("bun", [CLI, "detail", g.repo, g.id, String(DETAIL_WIDTH)], { cwd: REPO });
+        const r = await exec(this.bun, [CLI, "detail", g.repo, g.id, String(DETAIL_WIDTH)], { cwd: REPO });
         const d = r.code === 0 ? JSON.parse(r.stdout) : null;
         if (!d) throw new Error((r.stderr || r.stdout || "").trim() || `exit ${r.code}`);
         this.detail = d.error ? { lines: [`(${d.error})`] } : d;
