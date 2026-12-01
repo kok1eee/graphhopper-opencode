@@ -362,6 +362,17 @@ function readDesignRaw(root: string, goalId: string): string | null {
   }
 }
 
+/* 検査に使ったファイルの素性。書込み直後に遷移して古い内容を読んだように見える事故
+ * （write と graphhopper_phase の並行実行）を切り分けられるようにする */
+function designFileInfo(root: string, goalId: string): string {
+  try {
+    const st = statSync(state.planPath(root, goalId));
+    return `${st.size}B mtime=${new Date(st.mtimeMs).toISOString()}`;
+  } catch {
+    return "存在しない";
+  }
+}
+
 /* phase遷移前の機械チェック（hook と tool の両 caller で共有）。
  * 通れば null、ダメならそのまま返す error 文。 */
 export function checkPhaseMove(
@@ -383,7 +394,8 @@ export function checkPhaseMove(
       return (
         `error: 決定記録（.graphhopper/plans/${active.goal.id}.md）が検査を通らない。\n- ` +
         problems.join("\n- ") +
-        "\n3つの見出しを埋めてから implementing へ遷移せよ（検査は見出しと空でないことだけ）。"
+        "\n3つの見出しを埋めてから implementing へ遷移せよ（検査は見出しと空でないことだけ）。" +
+        `\n（読んだファイル: ${designFileInfo(root, active.goal.id)}。書いた直後なら、書込み完了後に graphhopper_phase を呼び直す）`
       );
     }
   }
