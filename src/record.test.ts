@@ -18,6 +18,13 @@ describe("checkDecisionRecord", () => {
   test("テンプレのままは拒否（3 節とも空扱い）", () => {
     expect(checkDecisionRecord(recordTemplate("g-1", "t"))).toHaveLength(3);
   });
+  test("雛形に「一言で」「誰が・どの場面で」があり、## 見出しは 3 つのまま", () => {
+    const t = recordTemplate("g-1", "t");
+    expect(t).toContain("一言で:");
+    expect(t).toContain("誰が・どの場面で:");
+    expect(t).toContain("削ると:");
+    expect(t.split("\n").filter((l) => l.startsWith("## "))).toHaveLength(3);
+  });
   test("見出しが欠けると拒否", () => {
     const p = checkDecisionRecord(ok.replace("## やらないこと", "## 別の節"));
     expect(p).toHaveLength(1);
