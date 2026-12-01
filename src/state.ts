@@ -1526,6 +1526,10 @@ export function deleteGoal(root: string, goalId: string): DeleteGoalResult {
   if (goals.active === goalId || readState(root).goal_id === goalId) {
     return { ok: false, reason: "進行中の goal は消せない（先に完了か停止にする）", archived: [] };
   }
+  // 記録が食い違って state 側が消えていても、status が active なら進行中とみなす
+  if (goal.status === "active") {
+    return { ok: false, reason: "進行中の goal は消せない（先に完了か停止にする）", archived: [] };
+  }
   // 外した entry を archive に残す（タイトル・状態・スコアを後から読める）
   const record = join(dir(root), "plans", "archive", `${goalId}.goal.json`);
   mkdirSync(dirname(record), { recursive: true });

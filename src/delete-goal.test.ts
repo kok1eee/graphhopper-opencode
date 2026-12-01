@@ -66,6 +66,12 @@ describe("state: goal の片付け", () => {
     expect(deleteGoal(root, "g-1").ok).toBe(false);
   });
 
+  test("state に無くても status が active なら拒否する（記録の食い違い）", () => {
+    const root = repo([goal("g-1", "active")], { goal_id: null });
+    expect(deleteGoal(root, "g-1").ok).toBe(false);
+    expect(JSON.parse(readFileSync(join(root, ".graphhopper", "goals.json"), "utf8")).goals.length).toBe(1);
+  });
+
   test("無い id は拒否する", () => {
     const root = repo([goal("g-1")]);
     expect(deleteGoal(root, "g-9")).toEqual({ ok: false, reason: "goals.json にその goal が無い", archived: [] });
