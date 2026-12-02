@@ -589,18 +589,20 @@ export function registerCoreTools(
         action: S.enumOf(["list", "start", "done", "cancel", "add", "reopen"]),
         id: S.optStr("対象タスクのID（list/start/done/cancel で必須。t1, t2, ...）"),
         text: S.optStr("追加するタスクの文（action=add で必須）"),
+        accept: S.optStr("受け入れ基準（任意）。完了と言える条件を 1 行。1 タスク ~100 行までが目安"),
         reason: S.optStr("理由（action=cancel で必須）"),
       },
       ["action"],
     ),
     execute: async (input: unknown) => {
-      const args = input as { action: state.TodoAction; id?: string; text?: string; reason?: string };
+      const args = input as { action: state.TodoAction; id?: string; text?: string; reason?: string; accept?: string };
       const active = state.getActive(root);
       if (!active) return text(noActiveText("error: no active goal"));
       const r = state.todoAction(root, active.goal.id, args.action, {
         ...(args.id ? { id: args.id } : {}),
         ...(args.text ? { text: args.text } : {}),
         ...(args.reason ? { reason: args.reason } : {}),
+        ...(args.accept ? { accept: args.accept } : {}),
       });
       const cp = args.action === "done" && r.ok ? maybeRequestCheckpoint(gh) : null;
       return text(cp ? `${r.text}\n${cp}` : r.text);

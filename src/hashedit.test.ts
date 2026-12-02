@@ -619,6 +619,8 @@ describe("continuationText 3段階文面", () => {
     // drift 対策（g-mx5dvn8r）: 仕上げ前の 2 点
     expect(g.PHASE_ACTION["implementing"]).toContain("壊したら落ちる");
     expect(g.PHASE_ACTION["implementing"]).toContain("兄弟の取りこぼし");
+    expect(g.PHASE_ACTION["implementing"]).toContain("debugging.md");
+    expect(g.PHASE_ACTION["implementing"]).toContain("100 行");
     expect(g.PHASE_ACTION["polish"]).not.toContain("escalated");
   });
 

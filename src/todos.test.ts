@@ -6,6 +6,7 @@ import {
   isAllowedTransition,
   isTodoComplete,
   nextTodoId,
+  normalizeTodoItems,
   todoGateError,
   todoProgress,
   type TodoStore,
@@ -137,5 +138,19 @@ describe("todo 純粋層", () => {
       expect(out).toContain("[ ] t2: B");
       expect(out).toContain("完了 1/2");
     });
+  });
+
+  test("受け入れ基準（accept）を保存し、一覧に出す。無いタスクも壊れない", () => {
+    const now = new Date().toISOString();
+    const r = addTodo({ goal_id: "g-1", items: [], updated_at: now }, "配線を直す", now, "型チェックが通る");
+    expect(r.ok).toBe(true);
+    const item = r.store.items[0]!;
+    expect(item.accept).toBe("型チェックが通る");
+    expect(formatTodoList(r.store)).toContain("受入: 型チェックが通る");
+    // 既存（accept なし）を読んでも壊れない
+    const norm = normalizeTodoItems({ items: [{ id: "t1", text: "x", status: "pending", updated_at: now }] });
+    expect(norm[0]!.accept).toBeUndefined();
+    // 長すぎる accept は拒否
+    expect(addTodo(r.store, "y", now, "x".repeat(201)).ok).toBe(false);
   });
 });

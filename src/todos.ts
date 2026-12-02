@@ -16,6 +16,8 @@ export interface TodoItem {
   status: TodoStatus;
   /** cancelled の理由（cancel のみ必須） */
   reason?: string;
+  /** 受け入れ基準（任意。完了と言える条件を 1 行で） */
+  accept?: string;
   updated_at: string;
 }
 
@@ -99,6 +101,7 @@ export function splitTodoItems(raw: unknown): NormalizedTodoItems {
       text: t.text,
       status,
       ...(typeof t.reason === "string" ? { reason: t.reason } : {}),
+      ...(typeof t.accept === "string" && t.accept.trim() ? { accept: t.accept.trim() } : {}),
       updated_at: typeof t.updated_at === "string" ? t.updated_at : "",
     });
   }
@@ -173,12 +176,18 @@ export function addTodo(
   store: TodoStore,
   text: string,
   now: string,
+  accept?: string,
 ): AddResult {
   const t = text.trim();
   if (!t) return { ok: false, store, error: "text が空" };
   if (t.length > 200) return { ok: false, store, error: "text が長すぎる（200文字まで）" };
+  const a = (accept ?? "").trim();
+  if (a.length > 200) return { ok: false, store, error: "accept が長すぎる（200文字まで）" };
   const id = nextTodoId(store.items);
-  const items = [...store.items, { id, text: t, status: "pending" as TodoStatus, updated_at: now }];
+  const items = [
+    ...store.items,
+    { id, text: t, status: "pending" as TodoStatus, ...(a ? { accept: a } : {}), updated_at: now },
+  ];
   return {
     ok: true,
     store: { ...store, items, updated_at: now },
@@ -238,6 +247,7 @@ export function formatTodoList(store: TodoStore): string {
   const lines = store.items.map(
     (i) =>
       `${STATUS_MARK[i.status]} ${i.id}: ${i.text}` +
+      (i.accept ? `（受入: ${i.accept}）` : "") +
       (i.status === "cancelled" && i.reason ? `（理由: ${i.reason}）` : ""),
   );
   lines.push(`完了 ${p.done}/${p.total}（cancel ${p.cancelled}・未完了 ${p.open}）`);

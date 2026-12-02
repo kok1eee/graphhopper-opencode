@@ -606,7 +606,7 @@ export function todoAction(
   root: string,
   goalId: string,
   action: TodoAction,
-  opts: { id?: string; text?: string; reason?: string } = {},
+  opts: { id?: string; text?: string; reason?: string; accept?: string } = {},
 ): { ok: boolean; text: string; store: TodoStore } {
   const loaded = readTodosStatus(root, goalId);
   if (!loaded.valid) {
@@ -622,7 +622,7 @@ export function todoAction(
     return { ok: true, text: formatTodoList(store), store };
   }
   if (action === "add") {
-    const r = addTodo(store, opts.text ?? "", now);
+    const r = addTodo(store, opts.text ?? "", now, opts.accept);
     if (!r.ok) return { ok: false, text: `error: ${r.error}`, store };
     writeTodos(root, r.store);
     recordEvent(root, {
