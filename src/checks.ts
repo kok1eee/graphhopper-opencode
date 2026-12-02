@@ -126,8 +126,9 @@ export function scanDiff(diff: string): DiffScan {
       current.lines.push(line);
       continue;
     }
-    /* jj 形式の変更行: "1667     : 内容"（左が旧行番号、右が新行番号。片方だけなら追加/削除） */
-    const jjLine = /^(\d*)\s+(\d*): (.*)$/.exec(line);
+    /* jj 形式の変更行: "  1667   1667: 内容"（旧番号・新番号。片方だけなら追加/削除）。
+     * 実物は行頭に空白が付くので ^\s* で受ける（付けないと全部「追加」になる） */
+    const jjLine = /^\s*(\d*)\s+(\d*): (.*)$/.exec(line);
     if (jjLine && current) {
       const [, oldNo, newNo, content] = jjLine;
       if (oldNo === "" && newNo !== "") current.lines.push(`+${content}`);

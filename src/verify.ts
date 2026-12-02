@@ -13,6 +13,7 @@ import { dirname, join } from "node:path";
 import { commonRules, todoSection } from "./prompts";
 import { AGREEMENT_ID, SIBLINGS_ID, type PlanEntry } from "./angles";
 import { sha1Hex } from "./hashedit";
+import { testWeakening, weakeningLine } from "./testdiff";
 import * as state from "./state";
 import type { DriftTarget, VerdictLevel, VerifierLens } from "./state";
 
@@ -347,6 +348,17 @@ export interface AnglePaths extends LensPaths {
 
 /** 角度 1 つ分の prompt（凍結した共通ルール＋角度の文面＋渡し物の path＋出力の形）。
  * 意図ログと進捗を渡すのは agreement だけ（design g-mwmqmg6b 判断1） */
+
+/** diff からテストの弱体化を数えた 1 行（読めない・弱体化なしなら null）。判定はせず材料だけ渡す */
+function weaknessLineFor(diffPath: string): string | null {
+  try {
+    if (!existsSync(diffPath)) return null;
+    return weakeningLine(testWeakening(readFileSync(diffPath, "utf8")));
+  } catch {
+    return null;
+  }
+}
+
 export function buildAnglePrompt(
   root: string,
   goalId: string,
@@ -369,6 +381,8 @@ export function buildAnglePrompt(
     `diff: ${paths.diffPath}`,
     `diagnostics: ${paths.diagPath}`,
   ];
+  const weak = weaknessLineFor(paths.diffPath);
+  if (weak) lines.push(weak);
   if (entry.id === AGREEMENT_ID && paths.intentPath) {
     lines.push(
       `intent（意図ログ）: ${paths.intentPath}`,

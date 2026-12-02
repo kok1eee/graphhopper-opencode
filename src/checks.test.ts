@@ -181,4 +181,16 @@ describe("計画への入れ方", () => {
     expect(remainingSlots(next, 2)).toBe(2);
     expect(applyChecks(next, entries)).toBe(next);
   });
+
+  test("jj の実物の形（行頭に空白）でも削除行を拾う", () => {
+    const d = [
+      "Modified regular file src/a.ts:",
+      "  1   1: keep",
+      "  2    : dropped()",
+      "       3: added()",
+      "  3   4: keep",
+    ].join("\n");
+    const s = scanDiff(d);
+    expect(s.files[0]!.lines).toEqual(["-dropped()", "+added()"]);
+  });
 });

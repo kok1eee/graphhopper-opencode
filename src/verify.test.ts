@@ -1,7 +1,8 @@
 /**
  * verify の採点基準の凍結と severity の読み取り（design g-mwmnvx3x 判断1・4）。
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "bun:test";
@@ -269,5 +270,23 @@ describe("凍結の新しい形（design g-mwmqmg6b 判断6）", () => {
     const p = buildAnglePrompt(root, id, e, { designPath: "/d", diffPath: "/f", diagPath: "/g", intentPath: null });
     expect(p).toContain("新しい疑い");
     expect(rubricStatus(root, id).tampered).toBe(false);
+  });
+
+  test("diff にテストの削除があれば、verifier のプロンプトに材料として出す", () => {
+    const root = tmpRoot();
+    const id = goal(root);
+    const p = paths(root, id);
+    mkdirSync(dirname(p.diffPath), { recursive: true });
+    writeFileSync(
+      p.diffPath,
+      ["diff --git a/src/a.test.ts b/src/a.test.ts", "--- a/src/a.test.ts", "+++ b/src/a.test.ts", "@@ -1 +1 @@", "-  expect(add(1, 2)).toBe(3)", "+  expect(add(1, 2)).toBe(4)"].join("\n"),
+      "utf8",
+    );
+    const prompt = buildAnglePrompt(root, id, ent("wiring"), p);
+    expect(prompt).toContain("テストの変更: 削除されたアサーション 1 件");
+    // diff が無ければ出さない
+    const root2 = tmpRoot();
+    const id2 = goal(root2);
+    expect(buildAnglePrompt(root2, id2, ent("wiring"), paths(root2, id2))).not.toContain("テストの変更");
   });
 });
