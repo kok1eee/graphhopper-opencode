@@ -271,4 +271,12 @@ describe("選ぶ役の prompt", () => {
     expect(p).toContain("wiring");
     expect(p).toContain("```json");
   });
+
+  test("角度を選ぶプロンプトに非自明の定義が入る", () => {
+    const p = buildSelectorPrompt({ designPath: "/d.md", diffPath: "/x.diff", slots: 4, taken: [] });
+    expect(p).toContain("非自明");
+    expect(p).toContain("分岐");
+    expect(p).toContain("境界を越える");
+    expect(p).toContain("不可逆");
+  });
 });

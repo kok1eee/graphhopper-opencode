@@ -283,10 +283,10 @@ describe("凍結の新しい形（design g-mwmqmg6b 判断6）", () => {
       "utf8",
     );
     const prompt = buildAnglePrompt(root, id, ent("wiring"), p);
-    expect(prompt).toContain("テストの変更: 削除されたアサーション 1 件");
+    expect(prompt).toContain("テスト/検査の変更: 削除されたアサーション 1 件");
     // diff が無ければ出さない
     const root2 = tmpRoot();
     const id2 = goal(root2);
-    expect(buildAnglePrompt(root2, id2, ent("wiring"), paths(root2, id2))).not.toContain("テストの変更");
+    expect(buildAnglePrompt(root2, id2, ent("wiring"), paths(root2, id2))).not.toContain("テスト/検査の変更");
   });
 });

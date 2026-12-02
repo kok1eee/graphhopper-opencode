@@ -42,6 +42,9 @@ describe("testdiff: テストの弱体化", () => {
       testFiles: [],
       removedAssertions: 0,
       removedTests: 0,
+      addedSuppressions: 0,
+      addedSkips: 0,
+      addedFocus: 0,
       samples: [],
     });
   });
@@ -111,5 +114,28 @@ describe("testdiff: テストの弱体化", () => {
     expect(w).toContain("削除されたアサーション 4 件");
     expect(w).toContain("src/a.test.ts, src/b.test.ts, src/c.test.ts");
     expect(w).not.toContain("src/d.test.ts");
+  });
+
+  test("追加された抑制・スキップ・集中も数える（検査を黙らせる道）", () => {
+    const d = [
+      unified("src/a.ts", [], ["// @ts-ignore", "const x: any = 1;"]),
+      unified("src/a.test.ts", [], ['test.skip("x", () => {})', 'describe.only("y", () => {})']),
+    ].join("\n");
+    const w = testWeakening(d);
+    expect(w.addedSuppressions).toBe(1);
+    expect(w.addedSkips).toBe(1);
+    expect(w.addedFocus).toBe(1);
+    const line = weakeningLine(w)!;
+    expect(line).toContain("追加された検査の抑制 1 件");
+    expect(line).toContain("追加されたスキップ 1 件");
+    expect(line).toContain("追加された集中（.only）1 件");
+  });
+
+  test("eslint-disable と noqa も抑制として数える（テスト外でも）", () => {
+    const d = [
+      unified("src/a.ts", [], ["/* eslint-disable no-console */"]),
+      unified("tests/b.py", [], ["import os  # noqa"]),
+    ].join("\n");
+    expect(testWeakening(d).addedSuppressions).toBe(2);
   });
 });

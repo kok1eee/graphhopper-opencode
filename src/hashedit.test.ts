@@ -609,7 +609,11 @@ describe("continuationText 3段階文面", () => {
     expect(d).toContain("誰が・どの場面で使うか」を確定してから");  // 使う場面を先に
     expect(d).toContain("削ったら何が壊れるか」を 1 行添える");     // 根拠
     expect(d).toContain("軸になる言葉（一言で）と、ユーザーの言い回しの引用"); // 言葉を残す
-    expect(d).toContain("記録に無いことは推測で書かない");          // 推測しない
+    expect(d).toContain("記録に無いことは推測で書かない");
+    // agent-skills から（g-mx6k0dcd）: 予想を添える・答えを予測できるまで
+    expect(d).toContain("自分の予想");
+    expect(d).toContain("たぶん X");
+    expect(d).toContain("直近 2 問で予想が外れていない");          // 推測しない
     expect(d).not.toContain("critic");
     expect(g.PHASE_ACTION["implementing"]).not.toContain("design.md");
     // drift 対策（g-mx5dvn8r）: 仕上げ前の 2 点

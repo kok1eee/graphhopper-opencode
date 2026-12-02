@@ -23,12 +23,12 @@ export const ASK_VIA_QUESTION =
 
 const DESIGNING_ACTION =
   "ユーザーと合意を取る（grilling）。1 回に 1〜2 項目だけ質問し、答えを待つ（designing の間は自動継続が止まる）。" +
-  "各質問には推奨を添え、採らない案とその理由を 1 行書く。" +
+  "各質問には推奨と自分の予想（「たぶん X だと思いますが、違いますか」）を添え、採らない案とその理由を 1 行書く。" +
   "最初に「誰が・どの場面で使うか」を確定してから、機能の形を決める。" +
   "各決定には「削ったら何が壊れるか」を 1 行添える。" +
   "決定記録には軸になる言葉（一言で）と、ユーザーの言い回しの引用を 1 行残す。" +
   "記録に無いことは推測で書かない（欠けていれば質問する）。" +
-  "答えが出そろったら .graphhopper/plans/<goal-id>.md を「決めたこと／やらないこと／完了の確かめ方」の3見出しで埋め、" +
+  "答えが出そろったら（＝各決定が埋まり、直近 2 問で予想が外れていない）.graphhopper/plans/<goal-id>.md を「決めたこと／やらないこと／完了の確かめ方」の3見出しで埋め、" +
   "最終確認なしで graphhopper_phase(phase: 'implementing') へ進む。source編集はここではブロックされる。" +
   "判断に自信がなければ graphhopper_invoke(agent: 'graphhopper-advisor') に会話の path を渡して第二意見を取ってよい（任意）。" +
   "この文書は designing を抜けると不変になる（verifierのdrift検出アンカー）。経緯・進捗は .graphhopper/plans/<goal-id>.log.md に追記する。";
