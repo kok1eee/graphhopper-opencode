@@ -96,8 +96,9 @@ export function shouldRunEntryDecide(
   return { run: true };
 }
 
-/** 一言を届ける goal 判定の confidence 下限（ユーザー合意で固定。設定キーにはしない） */
-export const ENTRY_NUDGE_MIN_CONFIDENCE = 0.7;
+/** 一言を届ける goal 判定の confidence 下限（ユーザー合意で固定。設定キーにはしない）
+ * 2026-12-02: 0.7 では届くのが 3/60 件しかなかったため 0.6 に下げ、2 週間 routes で的中率を見る */
+export const ENTRY_NUDGE_MIN_CONFIDENCE = 0.6;
 
 /**
  * 強い goal 判定のときだけ、モデル向けの 1 行を返す（それ以外は null）。
@@ -106,7 +107,7 @@ export const ENTRY_NUDGE_MIN_CONFIDENCE = 0.7;
 export function entryNudge(v: EntryVerdict): string | null {
   if (v.fallback) return null;
   if (v.route !== "goal") return null;
-  /* NaN も弾く（NaN < 0.7 は false になるため、>= で判定する） */
+  /* NaN も弾く（NaN < 下限 は false になるため、>= で判定する） */
   if (!(v.confidence !== null && v.confidence >= ENTRY_NUDGE_MIN_CONFIDENCE)) return null;
   return `入口判定: goal 向き（自信 ${v.confidence.toFixed(2)}）。複数ファイルや設計判断を含むなら、ループを始めるか検討する。始めるかはあなたが決める。`;
 }

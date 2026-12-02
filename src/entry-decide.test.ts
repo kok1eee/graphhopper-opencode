@@ -128,15 +128,15 @@ describe("entryNudge（強い goal 判定だけモデルに一言）", () => {
     ...over,
   });
 
-  test("goal かつ 0.7 以上なら 1 行を返す", () => {
+  test("goal かつ下限以上なら 1 行を返す", () => {
     const line = entryNudge(verdict({ confidence: ENTRY_NUDGE_MIN_CONFIDENCE }));
     expect(line).toContain("入口判定: goal 向き");
-    expect(line).toContain("0.70");
+    expect(line).toContain("0.60");
     expect(line).toContain("始めるかはあなたが決める");
   });
 
-  test("0.7 未満・direct・fallback・confidence 無しは届けない", () => {
-    expect(entryNudge(verdict({ confidence: 0.69 }))).toBeNull();
+  test("下限未満・direct・fallback・confidence 無しは届けない", () => {
+    expect(entryNudge(verdict({ confidence: 0.59 }))).toBeNull();
     expect(entryNudge(verdict({ route: "direct", rawRoute: "direct" }))).toBeNull();
     expect(entryNudge(verdict({ fallback: true }))).toBeNull();
     expect(entryNudge(verdict({ confidence: null }))).toBeNull();
