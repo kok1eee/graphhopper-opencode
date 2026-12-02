@@ -167,7 +167,7 @@ export function registerOpsTools(
   editor.add({
     name: "graphhopper_verifier_set",
     description:
-      'verifier結果を記録する（polish/advisor共通・唯一の記録入口）。resultsを渡すとlevel/targetは機械集約される（drift かつ target=implementing なら implementing に巻き戻し可能。target=design/requirementsは人間のhand-back待ち）。self-graded完了防止のため、resultsが空（=verifierを一度も呼んでいない）場合はエラーになる。drift を記録するたびに回数を数え、上限（verify_drift_max・既定3）に達したら goal を pause して paused=true を返す（止まってユーザーに聞く）。graphhopper_verify の返り値 out.results をそのまま渡せる（呼び出し例: {"results":[{"lens":"agreement","level":"clean"}],"reason":"要約1〜3文"}）。キーは results[].lens / results[].level / results[].target / results[].model / results[].severity / results[].prior / reason / model のみ',
+      'verifier結果を記録する（polish/advisor共通・唯一の記録入口）。resultsを渡すとlevel/targetは機械集約される（drift かつ target=implementing なら implementing に巻き戻し可能。target=design/requirementsは人間のhand-back待ち）。self-graded完了防止のため、resultsが空（=verifierを一度も呼んでいない）場合はエラーになる。drift を記録するたびに回数を数え、上限（verify_drift_max・既定3）に達したら goal を pause して paused=true を返す（止まってユーザーに聞く）。graphhopper_verify の返り値 out.results をそのまま渡せる（呼び出し例: {"results":[{"lens":"agreement","level":"clean"}],"reason":"要約1〜3文"}）。キーは results[].lens / results[].level / results[].summary / results[].target / results[].model / results[].severity / results[].prior / reason / model のみ',
     input: S.obj(
       {
         results: S.arrOf(
@@ -175,6 +175,7 @@ export function registerOpsTools(
             {
               lens: S.str("角度の id（graphhopper_verify の results の lens）"),
               level: S.enumOf(["clean", "drift"]),
+              summary: S.optStr("この角度の判定の要約（1〜2文）。history に残り、完了後の監査に使う"),
               target: S.enumOf(["implementing", "design", "requirements"], "drift時の巻き戻し先（level=drift なら必須）。clean時は不要"),
               model: S.optStr("このlensを実行したモデル（deep時の上位モデル等。省略時はトップレベルmodel→config既定）"),
               prior: {
@@ -233,6 +234,7 @@ export function registerOpsTools(
         angles: results.map((r) => ({
           lens: r.lens,
           level: r.level,
+          ...(r.summary ? { summary: r.summary } : {}),
           ...(r.prior ? { prior: r.prior } : {}),
         })),
         model: args.model,
@@ -418,6 +420,7 @@ export function registerOpsTools(
             {
               lens: S.str("角度の id"),
               level: S.enumOf(["clean", "drift"]),
+              summary: S.str("判定の要約（1〜2文）"),
               target: S.enumOf(["implementing", "design", "requirements"]),
               model: S.str("その角度を実行したモデル"),
               severity: { type: "object", description: "重要度の件数（verifier が申告したときだけ）" },
@@ -729,6 +732,7 @@ export function registerOpsTools(
           results: shown.map((r) => ({
             lens: r.lens,
             level: r.level,
+            ...(r.summary ? { summary: r.summary } : {}),
             ...(r.target ? { target: r.target } : {}),
             ...(r.model ? { model: r.model } : {}),
             ...(r.severity ? { severity: r.severity } : {}),

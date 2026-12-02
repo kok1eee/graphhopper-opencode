@@ -31,7 +31,7 @@ export const FAILURE_CAUSES: { key: string; label: string; match: (e: Ev) => boo
   { key: "angles", label: "検証の角度選び失敗", match: (e) => str(e.type) === "angle_select_failed" },
   { key: "verify_cap", label: "検証の上限到達", match: (e) => str(e.type) === "verify_cap" },
   { key: "design_gate", label: "design gate に弾かれた", match: (e) => ["design_gate_block", "design_doc_locked_block"].includes(str(e.type) ?? "") },
-  { key: "hash_edit", label: "edit の hash 不一致", match: (e) => str(e.type) === "hash_edit_refused" },
+  { key: "hash_edit", label: "edit の拒否（oldString/hash）", match: (e) => str(e.type) === "hash_edit_refused" },
 ];
 
 export interface FailureCause {

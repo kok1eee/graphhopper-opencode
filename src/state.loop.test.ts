@@ -2659,4 +2659,33 @@ describe("同じ詰まりの resume を 1 ターンに限る（design g-mwokteud
     expect(stuckResumeNote({ stuck_key: null } as never)).toBeNull();
     expect(stuckResumeNote({ stuck_key: "diff:abcdef1234567890|eval:-" } as never)).toContain("同じ状態のまま resume");
   });
+
+  test("verifier_verdict の angles に summary が残る（完了後の監査用）", async () => {
+    const st = await import("./state");
+    const root = mkdtempSync(join(tmpdir(), "gh-verdict-summary-"));
+    st.startGoal(root, "t", "s");
+    st.setVerifierVerdict(root, {
+      level: "drift",
+      reason: "テスト",
+      target: "implementing",
+      lens: ["wiring"],
+      angles: [{ lens: "wiring", level: "drift", summary: "呼び出し元が未対応" }],
+    });
+    const ev = st.readHistory(root).filter((e) => e.type === "verifier_verdict").pop() as
+      | { angles?: { lens: string; level: string; summary?: string }[] }
+      | undefined;
+    expect(ev?.angles?.[0]?.summary).toBe("呼び出し元が未対応");
+  });
+
+  test("removeVerifyResults は消さず tmp/archive へ移す", async () => {
+    const st = await import("./state");
+    const root = mkdtempSync(join(tmpdir(), "gh-verify-archive-"));
+    const g = join(root, ".graphhopper", "tmp");
+    mkdirSync(g, { recursive: true });
+    const src = join(g, "verify-g-1.json");
+    writeFileSync(src, "{}", "utf8");
+    st.removeVerifyResults(root, "g-1");
+    expect(existsSync(src)).toBe(false);
+    expect(existsSync(join(g, "archive", "verify-g-1.json"))).toBe(true);
+  });
 });

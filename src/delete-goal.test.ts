@@ -46,6 +46,8 @@ describe("state: goal の片付け", () => {
     expect(existsSync(join(g, "todos", "archive", "g-1.json"))).toBe(true);
     expect(existsSync(join(g, "tmp", "verify-g-1.json"))).toBe(false);
     expect(existsSync(join(g, "tmp", "diag-g-1.txt"))).toBe(false);
+    // 明示削除では退避した検証結果も残さない（完了時は残す）
+    expect(existsSync(join(g, "tmp", "archive", "verify-g-1.json"))).toBe(false);
     // history は触らない
     expect(readFileSync(join(g, "history.jsonl"), "utf8")).toBe(history);
   });

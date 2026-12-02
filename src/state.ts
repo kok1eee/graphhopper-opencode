@@ -117,8 +117,13 @@ export interface VerifierVerdict {
   reason: string;
   target: DriftTarget | null;
   lens: VerifierLens[];
-  /** 角度ごとの level と prior（履歴用） */
-  angles?: { lens: string; level: VerdictLevel; prior?: { valid: number; invalid: number; unresolved: number } }[];
+  /** 角度ごとの level・要約・prior（履歴用） */
+  angles?: {
+    lens: string;
+    level: VerdictLevel;
+    summary?: string;
+    prior?: { valid: number; invalid: number; unresolved: number };
+  }[];
   /** 判定を実行したモデル（未指定時はconfig既定で補完）。評価機能の成績表素材 */
   model?: string | null;
   /** lens並列の実行モデル（混成run用。欠測・旧eventは [model] fallback）。
@@ -762,8 +767,14 @@ export type HistoryEvent =
       level: VerdictLevel;
       target: DriftTarget | null;
       lens: VerifierLens[];
-      /** 角度ごとの level と前回の指摘の判定（design g-mwmqmg6b 判断8） */
-      angles?: { lens: string; level: VerdictLevel; prior?: { valid: number; invalid: number; unresolved: number } }[];
+      /** 角度ごとの level と前回の指摘の判定（design g-mwmqmg6b 判断8）。
+       * summary は判定の要約（g-mx6pmk7m: 完了後も「なぜ巻き戻ったか」を読めるようにする） */
+      angles?: {
+        lens: string;
+        level: VerdictLevel;
+        summary?: string;
+        prior?: { valid: number; invalid: number; unresolved: number };
+      }[];
       model?: string | null;
       /** lens並列の実行モデル（混成run用。旧eventは欠測→[model] fallback） */
       models?: (string | null)[];
@@ -1538,6 +1549,15 @@ export function deleteGoal(root: string, goalId: string): DeleteGoalResult {
   removeStashedDiff(root, goalId);
   removeDiag(root, goalId);
   removeVerifyResults(root, goalId);
+  // 明示削除は「戻さない」意思表示なので、退避した検証結果も消す（完了時は残す）
+  try {
+    const arch = join(dir(root), "tmp", "archive");
+    for (const f of readdirSync(arch)) {
+      if (f.startsWith(`verify-${goalId}`) || f.startsWith(`diag-${goalId}`)) unlinkSync(join(arch, f));
+    }
+  } catch {
+    // archive が無い等は無視
+  }
   writeGoals(root, { ...goals, goals: goals.goals.filter((g) => g.id !== goalId) });
   return { ok: true, archived: [record] };
 }
@@ -3481,13 +3501,17 @@ export function verifyResultsPath(root: string, goalId: string): string {
 
 export function removeVerifyResults(root: string, goalId: string): void {
   if (!/^g-[0-9a-z]+$/.test(goalId)) return;
+  // 完了後も「なぜ巻き戻ったか」を読めるよう、消さず tmp/archive へ移す（g-mx6pmk7m）。
+  // tmp/archive は自動削除しない（goal 数程度で増え方は緩やか）。明示削除（deleteGoal）のときだけ purge する
+  const archive = join(dir(root), "tmp", "archive");
   for (const p of [
     verifyResultsPath(root, goalId),
     findingsPath(root, goalId),
     priorFindingsPath(root, goalId),
   ]) {
     try {
-      unlinkSync(p);
+      mkdirSync(archive, { recursive: true });
+      renameSync(p, join(archive, basename(p)));
     } catch {
       // 存在しない・権限なし等は無視
     }

@@ -19,6 +19,8 @@ import type {
 export interface VerifierResult {
   lens: VerifierLens;
   level: VerdictLevel;
+  /** 判定の要約（1〜2 文）。history に残して完了後の監査に使う */
+  summary?: string;
   target?: DriftTarget | null;
   model?: string | null;
   /** 重要度の件数（design g-mwmnvx3x 判断4）。undefined＝未申告 */

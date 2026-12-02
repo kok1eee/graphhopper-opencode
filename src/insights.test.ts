@@ -32,6 +32,8 @@ describe("insights: 失敗の目録", () => {
       design_gate: 1,
       hash_edit: 1,
     });
+    // ラベルは実態（oldString/hash）を指す
+    expect(formatFailures(s)).toContain("edit の拒否（oldString/hash）");
     expect(s.total).toBe(10);
     // 件数の多い順
     expect(s.causes[0]!.count).toBe(2);

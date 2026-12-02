@@ -967,6 +967,23 @@ describe("plugin: 構造化 return（design g-mwiocibp 判断1・5）", () => {
     expect(r.content).toContain("clean");
   });
 
+
+  test("verifier_set の summary が history の angles に残る", async () => {
+    const root = tmpRoot();
+    startGoal(root, "sum", "s1");
+    await seedPlan(root, ["wiring"]);
+    const t = opsTools(root).get("graphhopper_verifier_set")!;
+    await t.execute(
+      { results: [{ lens: "wiring", level: "clean", summary: "配線は通っている" }], reason: "ok" },
+      { sessionID: "s1" },
+    );
+    const { readHistory } = await import("./state");
+    const ev = readHistory(root).filter((e) => e.type === "verifier_verdict").pop() as
+      | { angles?: { lens: string; summary?: string }[] }
+      | undefined;
+    expect(ev?.angles?.[0]?.summary).toBe("配線は通っている");
+  });
+
   test("verifier_set の drift は next に検証本文と log の場所を渡す", async () => {
     const root = tmpRoot();
     const g = startGoal(root, "drift-next", "s1").goal;
