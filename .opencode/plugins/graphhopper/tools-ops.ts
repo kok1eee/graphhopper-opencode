@@ -77,6 +77,32 @@ export function registerOpsTools(
 ): void {
   const { root } = gh;
 
+  /* diag と diff_stash の本体（tool と verify の内部呼び出しで共有）。
+   * verify は指紋が無ければ自分で用意し、呼び出し回数を減らす */
+  const runDiagOnce = async (): Promise<{ status: string; path: string; tail: string }> => {
+    const active = state.getActive(root);
+    if (!active) throw noActiveError();
+    const cmd = active.state.eval_cmd ?? null;
+    const run = await state.runDiagCommand(root, cmd);
+    const baseline = await state.resolveBaseline($, root, active.state);
+    const diffHash = await state.computeDiffHash($, root, baseline);
+    const written = state.writeDiagFile(root, active.goal.id, run, diffHash);
+    return {
+      status: run.status,
+      path: written.path,
+      tail: run.output.split("\n").slice(-20).join("\n").trim(),
+    };
+  };
+  const runStashOnce = async (): Promise<{ path: string; lines: number; baseline: string }> => {
+    const active = state.getActive(root);
+    if (!active) throw noActiveError();
+    const baseline = await state.resolveBaseline($, root, active.state);
+    const stashed = await state.stashDiff($, root, baseline, active.goal.id);
+    if (!stashed) throw new Error("diff取得失敗（VCS不在またはbaseline不正）");
+    state.setStashDiffHash(root, await state.computeDiffHash($, root, baseline));
+    return stashed;
+  };
+
   /* 「goal なし」と「状態ファイルが読めない」を混同しない（g-mwoernih 決めたこと4） */
   const noActiveText = (fallback = "error: no active goal"): string =>
     state.unreadableStateNotice(root) ?? fallback;
@@ -459,6 +485,18 @@ export function registerOpsTools(
       };
       const active = state.getActive(root);
       if (!active) throw noActiveError();
+      /* 指紋が無ければ diag と stash を自分で用意する（呼び出し回数を減らす）。
+       * diag が失敗したら verify を走らせずに止まる（直すものがある証拠） */
+      if (!state.getStashDiffHash(root)) {
+        const d = await runDiagOnce();
+        if (d.status === "failed" || d.status === "timeout") {
+          return structured(
+            { stop: "diag", status: d.status, path: d.path, tail: d.tail },
+            `診断で止まった（${d.status}）: ${d.path}\n${d.tail}`,
+          );
+        }
+        await runStashOnce();
+      }
       const goalId = active.goal.id;
       /* 採点基準の改ざんは検証を止める（design g-mwmnvx3x 判断1）。
        * 採点コード/system prompt の変更は記録だけ（complete のゲートで扱う） */

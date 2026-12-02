@@ -1592,7 +1592,7 @@ describe("plugin: graphhopper_verify（design g-mwiocibp 判断3・4）", () => 
     });
   });
 
-  test("前提: diag か diff_stash が無ければ throw、退避後に編集しても throw", async () => {
+  test("diag/diff_stash が無ければ verify が内部で用意する。退避後に編集しても throw", async () => {
     const { $ } = await import("bun");
     const root = tmpRoot();
     await $`git init -q ${root}`.quiet();
@@ -1606,11 +1606,9 @@ describe("plugin: graphhopper_verify（design g-mwiocibp 判断3・4）", () => 
     writeFileSync(planPath(root, gid), compliantDesignDoc({ title: "v", tasks: ["- [ ] T1（判断1）: x"] }), "utf8");
     writeFileSync(join(root, "a.txt"), "x\ny\n");
     const m = opsTools(root);
-    await expect(m.get("graphhopper_verify")!.execute({}, { sessionID: "s1" })).rejects.toThrow(
-      /diff_stash/,
-    );
-    await m.get("graphhopper_diag")!.execute({}, { sessionID: "s1" });
-    await m.get("graphhopper_diff_stash")!.execute({}, { sessionID: "s1" });
+    // g-mx6pmk7m の続き: 指紋が無ければ verify が diag と stash を内部で実行する（呼び出し回数の削減）
+    await m.get("graphhopper_verify")!.execute({ delayMs: 0 }, { sessionID: "s1" });
+    expect((await import("./state")).getStashDiffHash(root)).toBeTruthy();
     // 退避後に編集したら止まる（古い diff を検証しない）
     writeFileSync(join(root, "a.txt"), "x\ny\nz\n");
     await expect(m.get("graphhopper_verify")!.execute({}, { sessionID: "s1" })).rejects.toThrow(

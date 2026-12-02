@@ -80,11 +80,8 @@ describe("refs/verifier.md のレシピ（Code Mode）", () => {
     const tail = recipe("tail");
     for (const t of [
       "graphhopper_phase",
-      "graphhopper_diag",
-      "graphhopper_diff_stash",
       "graphhopper_verify",
       "graphhopper_verifier_set",
-      "graphhopper_phase",
       "graphhopper_goal",
     ]) {
       expect(tail).toContain(`tools.${t}`);
@@ -104,8 +101,6 @@ describe("refs/verifier.md のレシピ（Code Mode）", () => {
     expect(calls.map((c) => c.name)).toEqual([
       "graphhopper_router_check",
       "graphhopper_phase",
-      "graphhopper_diag",
-      "graphhopper_diff_stash",
       "graphhopper_verify",
       "graphhopper_verifier_set",
       "graphhopper_goal",
@@ -187,12 +182,16 @@ describe("refs/verifier.md のレシピ（Code Mode）", () => {
   test("診断失敗: verify を呼ばずに止まる", async () => {
     const { tools, calls } = recorder(
       baseImpl({
-        graphhopper_diag: () => ({ status: "failed", path: "diag.txt", tail: "tsc error", exit_code: 2 }),
+        graphhopper_verify: () => ({ stop: "diag", status: "failed", path: "diag.txt", tail: "tsc error" }),
       }),
     );
-    const out = (await runRecipe(recipe("start") + "\n" + recipe("tail"), tools)) as string;
-    expect(String(out)).toContain("診断で止まった");
-    expect(calls.some((c) => c.name === "graphhopper_verify")).toBe(false);
+    const out = (await runRecipe(recipe("start") + "\n" + recipe("tail"), tools)) as {
+      stop: string;
+      tail: string;
+    };
+    expect(out.stop).toBe("diag");
+    expect(out.tail).toContain("tsc error");
+    expect(calls.filter((c) => c.name === "graphhopper_verifier_set").length).toBe(0);
   });
 
   test("診断 unset（eval_cmd 未設定）: verifier は走り、clean で完了する", async () => {

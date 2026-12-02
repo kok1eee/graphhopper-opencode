@@ -43,10 +43,9 @@ if (r.simplify) {
 ```js
 // recipe: tail
 await tools.graphhopper_phase({ phase: "polish" }); // 冪等（既にpolishなら無変化）。implementingのまま実行しても通す
-const d = await tools.graphhopper_diag({});
-if (d.status === "failed" || d.status === "timeout") return `診断で止まった（${d.status}）: ${d.path}\n${d.tail}`;
-const s = await tools.graphhopper_diff_stash({});
+// verify は指紋（diag/diff_stash）が無ければ内部で用意する。失敗時は stop: "diag" を返して止まる
 const v = await tools.graphhopper_verify({});
+if (v.stop === "diag") return v; // 診断が失敗したら検証せずに止まる
 if (v.missing.length) return { stop: "verify", missing: v.missing, bodies: v.bodies };
 const recorded = await tools.graphhopper_verifier_set({
   results: v.results,
