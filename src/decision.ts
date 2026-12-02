@@ -429,17 +429,17 @@ export function mapDifficultyAnswer(
 ): { difficulty: Difficulty | null; confidence: number | null; reason: string } {
   const conf = typeof confidence === "number" ? confidence : null;
   if (choice !== "easy" && choice !== "normal" && choice !== "hard") {
-    return { difficulty: null, confidence: conf, reason: "d1不正difficulty→未判定" };
+    return { difficulty: null, confidence: conf, reason: "不正difficulty→未判定" };
   }
   const floor = floors[choice];
   if (conf !== null && conf < floor) {
     return {
       difficulty: null,
       confidence: conf,
-      reason: `d1低confidence(${conf}<${floor})→未判定`,
+      reason: `低confidence(${conf}<${floor})→未判定`,
     };
   }
-  return { difficulty: choice, confidence: conf, reason: `d1判定(${choice})` };
+  return { difficulty: choice, confidence: conf, reason: `判定(${choice})` };
 }
 
 /** 難易度だけを d1 に聞く結果 */
@@ -539,7 +539,7 @@ export function mapDecisionAnswer(
   const rawChoice = typeof choice === "string" ? choice : null;
   const route = rawChoice ? normalizeRoute(rawChoice) : null;
   if (!route) {
-    return { id: null, route: "goal", rawChoice, rawRoute: null, confidence: null, reason: "d1不正choice→goal", fallback: false, difficulty: null, difficultyConfidence: null };
+    return { id: null, route: "goal", rawChoice, rawRoute: null, confidence: null, reason: "不正choice→goal", fallback: false, difficulty: null, difficultyConfidence: null };
   }
   const conf = typeof confidence === "number" ? confidence : null;
   if (conf !== null && conf < DECISION_CONFIDENCE_FLOOR) {
@@ -549,13 +549,13 @@ export function mapDecisionAnswer(
       rawChoice,
       rawRoute: route,
       confidence: conf,
-      reason: `d1低confidence(${conf})→goal`,
+      reason: `低confidence(${conf})→goal`,
       fallback: false,
       difficulty: null,
       difficultyConfidence: null,
     };
   }
-  return { id: null, route, rawChoice, rawRoute: route, confidence: conf, reason: `d1判定(${route})`, fallback: false, difficulty: null, difficultyConfidence: null };
+  return { id: null, route, rawChoice, rawRoute: route, confidence: conf, reason: `判定(${route})`, fallback: false, difficulty: null, difficultyConfidence: null };
 }
 
 /* shadow 呼び出しの in-flight 集合。テストが `await Promise.all(pendingShadows())` で
