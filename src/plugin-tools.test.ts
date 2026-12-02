@@ -967,6 +967,24 @@ describe("plugin: 構造化 return（design g-mwiocibp 判断1・5）", () => {
     expect(r.content).toContain("clean");
   });
 
+  test("verifier_set の drift は next に検証本文と log の場所を渡す", async () => {
+    const root = tmpRoot();
+    const g = startGoal(root, "drift-next", "s1").goal;
+    await seedPlan(root, ["siblings"]);
+    const t = opsTools(root).get("graphhopper_verifier_set")!;
+    const r = outOf(
+      await t.execute(
+        { results: [{ lens: "siblings", level: "drift", target: "implementing" }], reason: "狭い" },
+        { sessionID: "s1" },
+      ),
+    );
+    expect(r.output["level"]).toBe("drift");
+    const next = String(r.output["next"]);
+    expect(next).toContain(`tmp/verify-${g.id}.json`);
+    expect(next).toContain(`plans/${g.id}.log.md`);
+    expect(next).toContain("implementing");
+  });
+
   test("router_check は route/angle_slots/simplify を output で返す（polish）", async () => {
     const root = await gitRootWithDiff(450);
     const r = outOf(

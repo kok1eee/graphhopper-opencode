@@ -261,10 +261,14 @@ export function registerOpsTools(
       }
       /* 差し戻しの回数を数え、上限なら pause して人間に聞く（design g-mwoxgpsa） */
       const cap = state.noteVerifyDrift(root);
+      // 差し戻しの本文は tmp/verify-<goal>.json にしか残らない。コンパクション後も読めるよう next で場所を渡す
+      const readBodies = active
+        ? `.graphhopper/tmp/verify-${active.goal.id}.json の results[].body を Read し、指摘ごとに直した場所を .graphhopper/plans/${active.goal.id}.log.md に 1 行ずつ書く`
+        : "verifier の指摘本文（.graphhopper/tmp/verify-<goal>.json の results[].body）を Read し、指摘ごとに直した場所を記録する";
       const next = cap.capped
         ? "ユーザーに聞く（続けるなら graphhopper_goal(action: 'resume')。巻き戻しが要るならそのあと graphhopper_phase(phase: 'implementing') / 見直すなら resume のあと graphhopper_phase(phase: 'designing')）"
         : decided.target === "implementing"
-          ? "graphhopper_phase(phase: 'implementing') で巻き戻す"
+          ? `graphhopper_phase(phase: 'implementing') で巻き戻す。戻したら ${readBodies}`
           : "人間の hand-back を待つ（design/requirementsは自動で戻らない）";
       const byLens = cap.byLens.map((x) => `${x.lens} ${x.count}`).join(" / ");
       const capLine = cap.capped

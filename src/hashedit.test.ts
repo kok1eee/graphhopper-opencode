@@ -612,6 +612,9 @@ describe("continuationText 3段階文面", () => {
     expect(d).toContain("記録に無いことは推測で書かない");          // 推測しない
     expect(d).not.toContain("critic");
     expect(g.PHASE_ACTION["implementing"]).not.toContain("design.md");
+    // drift 対策（g-mx5dvn8r）: 仕上げ前の 2 点
+    expect(g.PHASE_ACTION["implementing"]).toContain("壊したら落ちる");
+    expect(g.PHASE_ACTION["implementing"]).toContain("兄弟の取りこぼし");
     expect(g.PHASE_ACTION["polish"]).not.toContain("escalated");
   });
 
