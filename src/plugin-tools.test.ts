@@ -449,6 +449,42 @@ describe("plugin tool: resume の catalog 警告（design g-mw8xvsg8）", () => 
   });
 });
 
+describe("plugin tool: graphhopper_health", () => {
+  test("failures と routes をテキストで返す（読み取り専用）", async () => {
+    const root = tmpRoot();
+    const g = join(root, ".graphhopper");
+    mkdirSync(g, { recursive: true });
+    const now = new Date().toISOString();
+    writeFileSync(
+      join(g, "history.jsonl"),
+      [
+        JSON.stringify({ ts: now, type: "attempt", goal: "g-1", ok: false }),
+        JSON.stringify({ ts: now, type: "verifier_verdict", goal: "g-1", level: "drift" }),
+      ].join("\n") + "\n",
+      "utf8",
+    );
+    writeFileSync(
+      join(g, "decisions.jsonl"),
+      [
+        JSON.stringify({ ts: now, kind: "decide", id: "d1", result: "direct" }),
+        JSON.stringify({ ts: now, kind: "outcome", decision_id: "d1", result: "baseline" }),
+      ].join("\n") + "\n",
+      "utf8",
+    );
+    const t = tools(root).get("graphhopper_health");
+    const f = textOf(await t!.execute({ action: "failures" }, { sessionID: "s1" }));
+    expect(f).toContain("失敗の目録");
+    expect(f).toContain("eval 失敗");
+    expect(f).toContain("検証で要修正");
+    const r = textOf(await t!.execute({ action: "routes" }, { sessionID: "s1" }));
+    expect(r).toContain("entry gate");
+    expect(r).toContain("direct");
+    expect(r).toContain("clean 1");
+    // 何も書き換えていない
+    expect(readFileSync(join(g, "decisions.jsonl"), "utf8")).toContain('"d1"');
+  });
+});
+
 describe("plugin tool: graphhopper_todo", () => {
   test("goal 不在時は error を返す", async () => {
     const root = tmpRoot();

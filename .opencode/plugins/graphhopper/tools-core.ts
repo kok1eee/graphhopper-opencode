@@ -5,7 +5,7 @@
  */
 import { $ } from "bun";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import {
   checkPhaseMove,
   PHASE_ACTION,
@@ -28,6 +28,24 @@ import { appendDesigningTurns, formatIntentLine, renderIntent } from "../../../s
 import { catalogPolicyWarning } from "../../../src/bake";
 import * as state from "../../../src/state";
 import { clearWaitTimer, noteSession, S, text, type Gh } from "./shared";
+import { formatFailures, formatRoutes, summarizeFailures, summarizeRoutes, type Ev } from "../../../src/insights";
+
+/** .graphhopper/ の JSONL を読む（壊れた行は飛ばす）。読み取り専用の集計用 */
+function readEvents(root: string, file = "history.jsonl"): Ev[] {
+  const p = join(root, ".graphhopper", file);
+  if (!existsSync(p)) return [];
+  const out: Ev[] = [];
+  for (const line of readFileSync(p, "utf8").split("\n")) {
+    const t = line.trim();
+    if (!t) continue;
+    try {
+      out.push(JSON.parse(t) as Ev);
+    } catch {
+      // 壊れた行は飛ばす
+    }
+  }
+  return out;
+}
 import { checkBuiltinGoal } from "../../../src/goal-conflict";
 import { recordSection } from "../../../src/record";
 import { rubricStatus, snapshotRubric } from "../../../src/verify";
@@ -536,6 +554,29 @@ export function registerCoreTools(
       return text(
         `phase -> ${a.state.phase}${upgrade ? `\n${upgrade}` : ""}${cascadeNote ? `\n${cascadeNote}` : ""}\n次: ${PHASE_ACTION[a.state.phase]}`,
       );
+    },
+  });
+
+  editor.add({
+    name: "graphhopper_health",
+    description:
+      "L5（失敗の目録）。failures=history.jsonl から失敗を原因別に集計（既定 30 日）、routes=decisions.jsonl の入口判定（direct/goal）とその後の結果の内訳。読み取り専用。次のハーネス改善を数字で選ぶための道具",
+    input: S.obj(
+      {
+        action: S.enumOf(["failures", "routes"]),
+        days: S.num("集計する日数（既定 30）"),
+      },
+      ["action"],
+    ),
+    execute: async (input: unknown) => {
+      const args = input as { action: "failures" | "routes"; days?: number };
+      const opts = {
+        ...(typeof args.days === "number" && args.days > 0 ? { days: args.days } : {}),
+      };
+      if (args.action === "failures") {
+        return text(formatFailures(summarizeFailures(readEvents(root), opts)));
+      }
+      return text(formatRoutes(summarizeRoutes(readEvents(root, "decisions.jsonl"), opts)));
     },
   });
 
