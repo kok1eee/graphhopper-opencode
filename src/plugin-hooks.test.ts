@@ -52,6 +52,8 @@ function fakeCtx(opts: {
   const synthetic: Array<{ sessionID: string; text: string; description?: string; resume?: boolean }> = [];
   const entries = new Map<string, Map<string, string>>();
   const entryCalls: string[] = [];
+  /* 子セッション判定（session.get）の回数。案内が無いときは呼ばれないことを固定する */
+  let getCalls = 0;
   const sessionEntries = (sessionID: string) => {
     const m = entries.get(sessionID) ?? new Map<string, string>();
     entries.set(sessionID, m);
@@ -65,6 +67,7 @@ function fakeCtx(opts: {
         { sessionID }: { sessionID: string },
         getOpts?: { signal?: AbortSignal },
       ) => {
+        getCalls += 1;
         if (opts.get === "throws") throw new Error("session get failed");
         if (opts.get === "hangs") {
           /* 実 API と同じく signal で打ち切られる（design g-mwkgfssi 判断4） */
@@ -127,7 +130,7 @@ function fakeCtx(opts: {
   };
   const entryValue = (sessionID: string, key = "graphhopper-phase") =>
     sessionEntries(sessionID).get(key) ?? null;
-  return { ctx, hooks, synthetic, entryCalls, entryValue, entries };
+  return { ctx, hooks, synthetic, entryCalls, entryValue, entries, getCalls: () => getCalls };
 }
 
 /** d1 の応答を模した fetch（一時的にグローバルを差し替える） */
@@ -210,13 +213,15 @@ describe("plugin hook: 入口判定は走らない（2026-12-03 廃止）", () =
     const spy = spyFetch();
     try {
       await withKey(async () => {
-        const { ctx, hooks, synthetic } = fakeCtx();
+        const { ctx, hooks, synthetic, getCalls } = fakeCtx();
         await runPromptHook(root, ctx, hooks, {
           sessionID: "s-main",
           text: "複数ファイルを変更する重い依頼",
         });
         await new Promise((r) => setTimeout(r, 50));
         expect(spy.calls()).toBe(0);
+        /* 案内が無いので子セッション判定（session.get）も走らない */
+        expect(getCalls()).toBe(0);
         expect(synthetic).toHaveLength(0);
         expect(readRows(root)).toHaveLength(0);
       });
@@ -709,7 +714,7 @@ describe("plugin hook: handoff メモの案内（design g-mwj6481n 判断5）", 
   test("goal 進行中・キー無しでも、新セッションに handoff 案内を1回だけ積む", async () => {
     const root = tmpRoot();
     await withoutKey(async () => {
-      const { ctx, hooks, synthetic } = fakeCtx();
+      const { ctx, hooks, synthetic, getCalls } = fakeCtx();
       await registerHooks({ ctx: ctx as never, root });
       const promptHook = hooks.get("prompt")?.[0];
       if (!promptHook) throw new Error("hook が登録されていない");
@@ -722,6 +727,8 @@ describe("plugin hook: handoff メモの案内（design g-mwj6481n 判断5）", 
       expect(notes).toHaveLength(1);
       expect(notes[0].sessionID).toBe("s-new");
       expect(notes[0].resume).toBe(false);
+      /* 出すと決めたときだけ子セッション判定をする（1 回で足りる） */
+      expect(getCalls()).toBe(1);
 
       /* 2 回目の入力では積まない */
       await promptHook({ sessionID: "s-new", prompt: { text: "もう一度" } });
@@ -730,13 +737,15 @@ describe("plugin hook: handoff メモの案内（design g-mwj6481n 判断5）", 
       /* メモを書いた本人のセッションには出さない */
       await promptHook({ sessionID: "ses_a", prompt: { text: "書いた本人" } });
       expect(synthetic.filter((m) => m.sessionID === "ses_a")).toHaveLength(0);
+      /* 2 回目以降と書いた本人は、メモの判定で外れるので session.get を増やさない */
+      expect(getCalls()).toBe(1);
     });
   });
 
   test("子セッションには出さない", async () => {
     const root = tmpRoot();
     await withoutKey(async () => {
-      const { ctx, hooks, synthetic } = fakeCtx({ parentID: "ses_parent" });
+      const { ctx, hooks, synthetic, getCalls } = fakeCtx({ parentID: "ses_parent" });
       await registerHooks({ ctx: ctx as never, root });
       const promptHook = hooks.get("prompt")?.[0];
       if (!promptHook) throw new Error("hook が登録されていない");
@@ -744,6 +753,7 @@ describe("plugin hook: handoff メモの案内（design g-mwj6481n 判断5）", 
       writeHandoff(root, { sessionID: "ses_a" });
       await promptHook({ sessionID: "s-child", prompt: { text: "調査して" } });
       expect(synthetic).toHaveLength(0);
+      expect(getCalls()).toBe(1);
     });
   });
 });

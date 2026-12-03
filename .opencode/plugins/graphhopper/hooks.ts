@@ -417,15 +417,20 @@ export async function registerHooks(gh: Gh): Promise<() => void> {
 
       /* 子セッション（subagent）は parentID で判定する。session.created イベントに
        * 依存すると prompt admission が先に走った場合に漏れる（design g-mvj7ddcz 判断2-2）。
-       * 時間切れは null（不明）で、handoff 案内もしない（design g-mwkfisl7 判断2） */
-      const child = await withinBudget(isChildSession(ctx, sessionID), deadline);
+       * 時間切れは null（不明）で、案内を出さない（design g-mwkfisl7 判断2）。
+       * 使うのは handoff 案内と unreadable 通知だけなので、必要になったときだけ問い合わせる
+       * （案内が無い通常のメッセージで最大 400ms 待たない） */
+      let childP: Promise<boolean | null> | undefined;
+      const child = (): Promise<boolean | null> =>
+        (childP ??= withinBudget(isChildSession(ctx, sessionID), deadline));
 
       /* 状態ファイルが読めない間は自動継続も積まれない。黙って止まらないよう、
-       * そのセッションの次の入力で 1 回だけ知らせる（g-mwoernih 決めたこと4・5） */
-      if (child === false && !unreadableNotified.has(sessionID)) {
+       * そのセッションの次の入力で 1 回だけ知らせる（g-mwoernih 決めたこと4・5）。
+       * 通知が無ければ子セッション判定をしない（ローカルの確認が先） */
+      if (!unreadableNotified.has(sessionID)) {
         try {
           const notice = state.unreadableStateNotice(root);
-          if (notice) {
+          if (notice && (await child()) === false) {
             const shown = await withinBudget(
               ctx.session.synthetic({
                 sessionID,
@@ -444,12 +449,8 @@ export async function registerHooks(gh: Gh): Promise<() => void> {
 
       /* handoff メモの案内（design g-mvq907g4）。pending かつ write 元でない新セッションに1回だけ。
        * 自動 load はしない（bind は人間の意思で）。subagent には出さない。
-       * goal 進行中やキー無しでも出す。 */
-      if (
-        !handoffChecked.has(sessionID) &&
-        !(active && active.state.session_id === sessionID) &&
-        child === false
-      ) {
+       * goal 進行中やキー無しでも出す。案内が要るときだけ子セッション判定をする */
+      if (!handoffChecked.has(sessionID) && !(active && active.state.session_id === sessionID)) {
         try {
           const memo = readHandoff(root);
           /* 別 goal のメモ・完了後のメモ・古すぎるメモは案内しない（load しても error になる） */
@@ -463,7 +464,7 @@ export async function registerHooks(gh: Gh): Promise<() => void> {
             (memo.meta.kind === "session"
               ? !active || active.goal.status === "done"
               : !active || memo.meta.goal_id === active.goal.id);
-          if (relevant) {
+          if (relevant && (await child()) === false) {
             handoffChecked.add(sessionID);
             await withinBudget(ctx.session.synthetic({
               sessionID,
