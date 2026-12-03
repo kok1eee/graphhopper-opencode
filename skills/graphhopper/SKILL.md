@@ -87,7 +87,7 @@ agent→モデル束縛はセッション開始時に凍結されるため、(1)
 新規セッションで始める（resume・再起動では直らない）(2)最初の子でDB上のモデルを
 確認してから本流しする。(2)で割当と違うモデルが動いたら、そのセッションでは
 `graphhopper_invoke` を使う（毎回configを読み直す）。枠切れ時のみ `task()`＋親継承を許す
-（親がOAuthなら$0。結果のmodelは verifier_set 等に明示し、復旧したら invoke に戻す）。
+（親がOAuthなら$0。結果のmodelは verify({record:true}) 等に明示し、復旧したら invoke に戻す）。
 `graphhopper_invoke` の `model` は config の `model_allow` / `model_deny` で
 機械的に検査される。deny 一致は拒否して止まる（フォールバックしない）。高額モデル
 （Go の Kimi/GPT 等、月枠が小さいもの）は deny に入れる。
@@ -220,7 +220,7 @@ designing は**質問して合意を取る段階**。自動継続は止まる（
 - route=polish（大diff）: `start` を実行（simplify の提案が返る）→ 提案を適用 → `tail` を実行（2バッチ）
 - simplify は route=polish のときだけの条件分岐 node（`router_check` の `simplify` が真）。
   agent は提案のみ、適用はメインが Read と edit で行う（interface・signature・新規依存は high 扱いで人間確認）
-- **第三者チェック（verifier）は省略できない**。`verifier_set` は results が空だと機械的に拒否する
+- **第三者チェック（verifier）は省略できない**。`verify({record:true})` は結果が空だと記録を拒否する（互換の `verifier_set` も同じ）
 - ルール文書（`AGENTS.md` / `skills/**.md` / `src/agents.ts`）を変えた goal は、`tail` の前に
   usability を済ませる（指摘で文書を直すと差分が変わり、diff ゲートの再検証が要るため）
 
@@ -299,7 +299,7 @@ compaction時はd1 keep-listが自動注入される（要約落ち防止の制�
   verifier の system prompt（agent md）が goal 中に変わった」ことを検知するゲート。
   凍結ファイルの欠落・不一致（改ざん）も同じゲートで扱う
 - verifier の出力 json には任意で `severity`（`{must_fix,should_fix,nit,pre_existing}`）を付ける
-  （`graphhopper_verifier_set` では 角度ごとの `severity` 引数）。**重要度の目安**で
+  （`verify` は verifier が申告した `severity` をそのまま記録する。互換の `graphhopper_verifier_set` では角度ごとの引数）。**重要度の目安**で
   drift/clean の判定は変えない。数えられないときは省略し、`0` と書かない（未申告と 0 件は別物。
   status の `verifier_severity` 行で `（behavior: 未申告）` のように出る）
 
@@ -347,7 +347,7 @@ main 中（designing/確認/polish）に呼ぶと main で動く点に注意。
 - ガード（`loop_max_rounds` 50 / `loop_max_stalls` 3 / `loop_wait_limit_ms` 30分 / `loop_restart_pause`）に
   達したら `stopLoopByPause` で pause し、`guard_pause` を history に記録する。resume で `rounds`・`stalls`・
   `progress_key` は数え直す（`loop_stop_count` の恒久予算は維持）。下の `stuck_key` だけは例外で残る。
-- 差し戻しの上限（`verify_drift_max`・既定 3。0 以下で無効）: `verifier_set` が drift を記録するたびに数え、
+- 差し戻しの上限（`verify_drift_max`・既定 3。0 以下で無効）: `verify({record:true})`（互換: `verifier_set`）が drift を記録するたびに数え、
   上限で goal を pause する（history の `verify_cap`）。`paused: true` と角度ごとの回数（再開前の分も含む
   累計なので、上限判定に使う回数とは合計が一致しないことがある）が返るので、止まってユーザーに聞く。
   続けるなら `goal(resume)`（数え直し）。そのあと巻き戻し先が implementing の drift なら

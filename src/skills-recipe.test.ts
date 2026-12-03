@@ -55,6 +55,10 @@ const CLEAN_VERIFY = {
   missing: [],
   lenses: ["general"],
   diff_hash: "h1",
+  level: "clean",
+  next: "complete へ",
+  paused: false,
+  verify_drift_count: 0,
 };
 
 function baseImpl(overrides: Record<string, (args: Record<string, unknown>) => unknown> = {}) {
@@ -63,7 +67,6 @@ function baseImpl(overrides: Record<string, (args: Record<string, unknown>) => u
     graphhopper_diag: () => ({ status: "passed", path: "diag.txt", tail: "" }),
     graphhopper_diff_stash: () => ({ path: "diff.txt", lines: 10, baseline: "rev" }),
     graphhopper_verify: () => CLEAN_VERIFY,
-    graphhopper_verifier_set: () => ({ level: "clean", lens: ["general"], next: "done へ" }),
     graphhopper_phase: () => ({ content: "phase -> done" }),
     graphhopper_goal: () => ({ content: "completed" }),
     graphhopper_invoke: () => "proposal: 3 findings",
@@ -78,20 +81,19 @@ describe("refs/verifier.md のレシピ（Code Mode）", () => {
     expect(start).toContain("tools.graphhopper_diff_stash");
     expect(start).toContain("tools.graphhopper_invoke");
     const tail = recipe("tail");
-    for (const t of [
-      "graphhopper_phase",
-      "graphhopper_verify",
-      "graphhopper_verifier_set",
-      "graphhopper_goal",
-    ]) {
+    for (const t of ["graphhopper_phase", "graphhopper_verify", "graphhopper_goal"]) {
       expect(tail).toContain(`tools.${t}`);
     }
+    // 記録は verify に畳んだ（第2段）。レシピから verifier_set を呼ばない
+    expect(tail).toContain("record: true");
+    expect(tail).toContain('stop: "record"');
+    expect(tail).not.toContain("tools.graphhopper_verifier_set");
     // task() 前提の手順が polish 経路に残っていない
     expect(start + tail).not.toContain("task(");
     expect(start + tail).not.toContain("subagent_type");
   });
 
-  test("advisor clean: 1バッチで記録→complete まで進む", async () => {
+  test("advisor clean: 1バッチで verify(record:true)→complete まで進む", async () => {
     const { tools, calls } = recorder(baseImpl());
     const out = (await runRecipe(recipe("start") + "\n" + recipe("tail"), tools)) as {
       stop: string;
@@ -102,13 +104,11 @@ describe("refs/verifier.md のレシピ（Code Mode）", () => {
       "graphhopper_router_check",
       "graphhopper_phase",
       "graphhopper_verify",
-      "graphhopper_verifier_set",
       "graphhopper_goal",
     ]);
-    // verify の results をそのまま渡し、要約から reason を組み立てる
-    const setArgs = calls.find((c) => c.name === "graphhopper_verifier_set")!.args;
-    expect(setArgs["results"]).toEqual(CLEAN_VERIFY.results);
-    expect(String(setArgs["reason"])).toContain("general: driftなし");
+    // 記録は verify の中で済む（別ツールを挟まない）
+    const verifyArgs = calls.find((c) => c.name === "graphhopper_verify")!.args;
+    expect(verifyArgs["record"]).toBe(true);
     expect(
       calls.filter((c) => c.name === "graphhopper_phase").map((c) => c.args["phase"]),
     ).toEqual(["polish"]);
@@ -119,7 +119,7 @@ describe("refs/verifier.md のレシピ（Code Mode）", () => {
     const { tools, calls } = recorder(
       baseImpl({
         graphhopper_goal: () =>
-          "error: 検証後に差分が変わっています（verifier clean の時点と不一致）。graphhopper_verifier_set で再検証してから complete してください。",
+          "error: 検証後に差分が変わっています（verifier clean の時点と不一致）。graphhopper_verify で再検証してから complete してください。",
       }),
     );
     const out = (await runRecipe(recipe("tail"), tools)) as { stop: string; reason: string };
@@ -131,26 +131,27 @@ describe("refs/verifier.md のレシピ（Code Mode）", () => {
     ).toEqual(["polish"]);
   });
 
-  test("drift: 記録して止まる（phase/goal を呼ばない）", async () => {
+  test("drift: verify が記録して返した next で止まる（phase/goal を呼ばない）", async () => {
     const driftVerify = {
       ...CLEAN_VERIFY,
       results: [{ lens: "general", level: "drift", target: "implementing", model: "p/m" }],
       summaries: [{ lens: "general", summary: "1件" }],
       bodies: [{ lens: "general", body: "finding: a.txt:1" }],
+      level: "drift",
+      target: "implementing",
+      next: "implementing へ",
+      verify_drift_count: 1,
     };
-    const { tools, calls } = recorder(
-      baseImpl({
-        graphhopper_verify: () => driftVerify,
-        graphhopper_verifier_set: () => ({ level: "drift", target: "implementing", lens: ["general"], next: "implementing へ" }),
-      }),
-    );
+    const { tools, calls } = recorder(baseImpl({ graphhopper_verify: () => driftVerify }));
     const out = (await runRecipe(recipe("start") + "\n" + recipe("tail"), tools)) as {
       stop: string;
       target: string;
       bodies: unknown[];
+      next: string;
     };
     expect(out.stop).toBe("drift");
     expect(out.target).toBe("implementing");
+    expect(out.next).toBe("implementing へ");
     expect(out.bodies).toHaveLength(1);
     // phase は tail 冒頭の polish だけ（done へは進まない）
     expect(
@@ -159,7 +160,7 @@ describe("refs/verifier.md のレシピ（Code Mode）", () => {
     expect(calls.some((c) => c.name === "graphhopper_goal")).toBe(false);
   });
 
-  test("判定不能: verifier_set を呼ばずに止まる", async () => {
+  test("判定不能: 記録せずに止まる", async () => {
     const { tools, calls } = recorder(
       baseImpl({
         graphhopper_verify: () => ({
@@ -167,6 +168,7 @@ describe("refs/verifier.md のレシピ（Code Mode）", () => {
           results: [],
           summaries: [],
           missing: [{ lens: "general", reason: "末尾に json フェンスが無い" }],
+          level: undefined,
         }),
       }),
     );
@@ -176,7 +178,18 @@ describe("refs/verifier.md のレシピ（Code Mode）", () => {
     };
     expect(out.stop).toBe("verify");
     expect(out.missing[0]?.lens).toBe("general");
+    expect(calls.some((c) => c.name === "graphhopper_goal")).toBe(false);
+  });
+
+  test("record が効いていない（level が無い）: verifier_set に落ちず、再読み込みを案内して止まる", async () => {
+    const { tools, calls } = recorder(
+      baseImpl({ graphhopper_verify: () => ({ ...CLEAN_VERIFY, level: undefined }) }),
+    );
+    const out = (await runRecipe(recipe("tail"), tools)) as { stop: string; reason: string };
+    expect(out.stop).toBe("record");
+    expect(out.reason).toContain("再読み込み");
     expect(calls.some((c) => c.name === "graphhopper_verifier_set")).toBe(false);
+    expect(calls.some((c) => c.name === "graphhopper_goal")).toBe(false);
   });
 
   test("診断失敗: verify を呼ばずに止まる", async () => {
@@ -191,7 +204,7 @@ describe("refs/verifier.md のレシピ（Code Mode）", () => {
     };
     expect(out.stop).toBe("diag");
     expect(out.tail).toContain("tsc error");
-    expect(calls.filter((c) => c.name === "graphhopper_verifier_set").length).toBe(0);
+    expect(calls.some((c) => c.name === "graphhopper_goal")).toBe(false);
   });
 
   test("診断 unset（eval_cmd 未設定）: verifier は走り、clean で完了する", async () => {
@@ -240,6 +253,7 @@ describe("refs/verifier.md のレシピ（Code Mode）", () => {
 
   test("polish 2バッチ目: 複数角度の結果で完了まで進む", async () => {
     const three = {
+      ...CLEAN_VERIFY,
       results: [
         { lens: "requirement", level: "clean", model: "p/m" },
         { lens: "behavior", level: "clean", model: "p/m" },
@@ -250,16 +264,13 @@ describe("refs/verifier.md のレシピ（Code Mode）", () => {
         { lens: "behavior", summary: "b" },
         { lens: "progress", summary: "c" },
       ],
-      bodies: [],
-      missing: [],
       lenses: ["requirement", "behavior", "progress"],
       diff_hash: "h2",
     };
     const { tools, calls } = recorder(baseImpl({ graphhopper_verify: () => three }));
     const out = (await runRecipe(recipe("tail"), tools)) as { stop: string };
     expect(out.stop).toBe("clean");
-    const setArgs = calls.find((c) => c.name === "graphhopper_verifier_set")!.args;
-    expect((setArgs["results"] as unknown[]).length).toBe(3);
+    expect(calls.filter((c) => c.name === "graphhopper_verify")).toHaveLength(1);
     expect(calls.some((c) => c.name === "graphhopper_goal")).toBe(true);
   });
 
@@ -270,7 +281,7 @@ describe("refs/verifier.md のレシピ（Code Mode）", () => {
         graphhopper_verify: () => {
           attempt += 1;
           if (attempt === 1) {
-            return { ...CLEAN_VERIFY, results: [], summaries: [], missing: [{ lens: "general", reason: "timeout" }] };
+            return { ...CLEAN_VERIFY, results: [], summaries: [], missing: [{ lens: "general", reason: "timeout" }], level: undefined };
           }
           return CLEAN_VERIFY;
         },
@@ -280,7 +291,8 @@ describe("refs/verifier.md のレシピ（Code Mode）", () => {
     expect(first.stop).toBe("verify");
     const second = (await runRecipe(recipe("tail"), tools)) as { stop: string };
     expect(second.stop).toBe("clean");
-    expect(calls.filter((c) => c.name === "graphhopper_verifier_set")).toHaveLength(1);
+    expect(calls.filter((c) => c.name === "graphhopper_verify")).toHaveLength(2);
+    expect(calls.filter((c) => c.name === "graphhopper_goal")).toHaveLength(1);
   });
 });
 

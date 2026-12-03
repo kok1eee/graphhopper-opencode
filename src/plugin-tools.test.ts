@@ -1194,6 +1194,75 @@ describe("plugin: graphhopper_verify（design g-mwiocibp 判断3・4）", () => 
     }
   });
 
+  test("record: true は history に verdict を残し、level/next を返す（第2段）", async () => {
+    const dir = tmpRoot();
+    const bin = fakeVerifier(dir, `echo "findings: []"; echo '\`\`\`json'; echo '{"level":"clean","summary":"driftなし"}'; echo '\`\`\`'`);
+    const prev = process.env["GH_OPENCODE_BIN"];
+    process.env["GH_OPENCODE_BIN"] = bin;
+    try {
+      const { root, gid } = await readyGoal();
+      const r = outOf(
+        await opsTools(root).get("graphhopper_verify")!.execute({ record: true, delayMs: 0 }, { sessionID: "s1" }),
+      );
+      expect(r.output["level"]).toBe("clean");
+      expect(r.output["paused"]).toBe(false);
+      expect(String(r.output["next"])).toContain("complete");
+      const st = await import("./state");
+      const verdicts = st.readHistory(root).filter((h) => h.type === "verifier_verdict" && h.goal === gid);
+      expect(verdicts).toHaveLength(1);
+      expect(st.getActive(root)?.state.last_verifier?.level).toBe("clean");
+      // reason は summaries から自動で組み立てる
+      expect(st.getActive(root)?.state.last_verifier?.reason).toContain("agreement: driftなし");
+    } finally {
+      if (prev === undefined) delete process.env["GH_OPENCODE_BIN"];
+      else process.env["GH_OPENCODE_BIN"] = prev;
+    }
+  });
+
+  test("record: true でも missing があれば記録しない（第2段）", async () => {
+    const dir = tmpRoot();
+    const bin = fakeVerifier(dir, `echo "drift maybe"`);
+    const prev = process.env["GH_OPENCODE_BIN"];
+    process.env["GH_OPENCODE_BIN"] = bin;
+    try {
+      const { root, gid } = await readyGoal();
+      const r = outOf(
+        await opsTools(root).get("graphhopper_verify")!.execute({ record: true, delayMs: 0 }, { sessionID: "s1" }),
+      );
+      expect((r.output["missing"] as unknown[]).length).toBeGreaterThan(0);
+      expect(r.output["level"]).toBeUndefined();
+      const st = await import("./state");
+      expect(st.readHistory(root).some((h) => h.type === "verifier_verdict" && h.goal === gid)).toBe(false);
+    } finally {
+      if (prev === undefined) delete process.env["GH_OPENCODE_BIN"];
+      else process.env["GH_OPENCODE_BIN"] = prev;
+    }
+  });
+
+  test("record: true の drift は回数を増やし、paused/next を返す（第2段）", async () => {
+    const dir = tmpRoot();
+    const bin = fakeVerifier(dir, `echo "finding: a.txt:1 ズレ"; echo '\`\`\`json'; echo '{"level":"drift","target":"implementing","summary":"1件"}'; echo '\`\`\`'`);
+    const prev = process.env["GH_OPENCODE_BIN"];
+    process.env["GH_OPENCODE_BIN"] = bin;
+    try {
+      const { root, gid } = await readyGoal();
+      const r = outOf(
+        await opsTools(root).get("graphhopper_verify")!.execute({ record: true, delayMs: 0 }, { sessionID: "s1" }),
+      );
+      expect(r.output["level"]).toBe("drift");
+      expect(r.output["target"]).toBe("implementing");
+      expect(r.output["verify_drift_count"]).toBe(1);
+      expect(r.output["paused"]).toBe(false);
+      expect(String(r.output["next"])).toContain("implementing");
+      const st = await import("./state");
+      expect(st.readState(root).verify_drift_count).toBe(1);
+      expect(st.readHistory(root).filter((h) => h.type === "verifier_verdict" && h.goal === gid)).toHaveLength(1);
+    } finally {
+      if (prev === undefined) delete process.env["GH_OPENCODE_BIN"];
+      else process.env["GH_OPENCODE_BIN"] = prev;
+    }
+  });
+
   test("severity が verify の results → verifier_set → history まで届く（g-mwmqmg6b 判断5）", async () => {
     const dir = tmpRoot();
     const bin = fakeVerifier(
@@ -1983,7 +2052,7 @@ describe("plugin tool: complete ゲートの observe（design g-mwmnvx3x 判断3
       .get("graphhopper_goal")!
       .execute({ action: "complete" }, { sessionID: "s1" });
     expect(textOf(out)).toContain("error:");
-    expect(textOf(out)).toContain("graphhopper_verifier_set");
+    expect(textOf(out)).toContain("graphhopper_verify({record:true})");
   });
 
   test("goal 開始時に凍結したモードは、goal 中の config 変更で変わらない", async () => {

@@ -13,7 +13,7 @@ import type {
   VerifierSeverityEntry,
 } from "./state";
 
-/** verifier fan-out の1レンズ分の結果（verifier_set の results 要素）。
+/** verifier fan-out の1レンズ分の結果（verify({record:true}) / verifier_set の results 要素）。
  * model は per-lens上書き（deep時の上位モデル等）。省略時はトップレベルmodel→config既定。
  * 申告値であり実在は検証しない（既知のトレードオフ） */
 export interface VerifierResult {
@@ -64,7 +64,7 @@ export function formatSeverity(entries: VerifierSeverityEntry[] | undefined): st
   return missing.length > 0 ? `${head}（${missing.join(",")}: 未申告）` : head;
 }
 
-/** verifier_set 入力の検証。通れば null、ダメならエラー文（tool がそのまま返す）。
+/** 記録入力の検証。通れば null、ダメならエラー文（tool がそのまま返す）。
  * self-graded 完了防止の機械ゲート。「今の diff の計画があり、その角度を全部含む」ことを見る
  * （design g-mwmqmg6b 判断3）。計画外の id は `siblings`（追い検証）だけ受け付ける。 */
 export function checkVerifierResults(
@@ -72,7 +72,7 @@ export function checkVerifierResults(
   opts?: { plan?: AnglePlan | null; diffHash?: string | null },
 ): string | null {
   if (!Array.isArray(results) || results.length === 0) {
-    return "error: results が空です。graphhopper_verifier_set は verifier（graphhopper_verify）を実際に呼んだ後にしか記録できません（self-graded完了を防ぐための機械的ゲート）。";
+    return "error: results が空です。graphhopper_verify（record:true）または graphhopper_verifier_set は、verifier（graphhopper_verify）を実際に呼んだ後にしか記録できません（self-graded完了を防ぐための機械的ゲート）。";
   }
   const seen = new Set<string>();
   for (const r of results) {

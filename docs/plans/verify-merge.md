@@ -15,6 +15,7 @@
   返り値に `level` / `target` / `next` / `paused` / `verify_drift_count` を足す。
 - `refs/verifier.md` の tail を verify(record: true) 1 回に。`verifier_set` は互換のため残す。
 - 検証: 既存の plugin テスト + レシピテスト + 新規「record: true で history に verdict が入る」。
+- **完了**（2026-12-03、goal `g-mx6t0ufo`）。`src/verdict-record.ts` に記録を集約し、`verify({ record: true })` で 2 往復になった。
 
 ## 第 3 段: 2 モード化（router_check を吸収）
 

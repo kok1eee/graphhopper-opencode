@@ -44,16 +44,15 @@ if (r.simplify) {
 // recipe: tail
 await tools.graphhopper_phase({ phase: "polish" }); // 冪等（既にpolishなら無変化）。implementingのまま実行しても通す
 // verify は指紋（diag/diff_stash）が無ければ内部で用意する。失敗時は stop: "diag" を返して止まる
-const v = await tools.graphhopper_verify({});
+// record: true で判定の記録まで済む（verifier_set を別に呼ばない）
+const v = await tools.graphhopper_verify({ record: true });
 if (v.stop === "diag") return v; // 診断が失敗したら検証せずに止まる
 if (v.missing.length) return { stop: "verify", missing: v.missing, bodies: v.bodies };
-const recorded = await tools.graphhopper_verifier_set({
-  results: v.results,
-  reason: v.summaries.map((x) => `${x.lens}: ${x.summary}`).join(" / "),
-  model: v.results[0]?.model,
-});
-if (recorded.level === "drift") {
-  return { stop: "drift", target: recorded.target, bodies: v.bodies, next: recorded.next };
+// record が効いていない（旧 plugin・記録失敗）まま complete に進ませない。
+// plugin を再読み込みして recipe: tail をやり直す（記録まで済んだ verify は必ず level を返す）
+if (!v.level) return { stop: "record", reason: "record: true が記録を返さなかった（plugin を再読み込みして recipe: tail をやり直す）", bodies: v.bodies };
+if (v.level === "drift") {
+  return { stop: "drift", target: v.target, bodies: v.bodies, next: v.next };
 }
 // phase(done) を自分で呼ばない: done への遷移は completeGoal が行う。先に done にすると
 // complete が拒否されたときに戻れない（done から出る遷移が無い）
@@ -68,25 +67,28 @@ return { stop: "clean", summaries: v.summaries, completed };
 
 1. `recipe: start` だけを実行する（`router_check` が simplify 要、`diff_stash` → simplify の提案が返る）
 2. 提案を適用する（下の「simplify の適用」。ここで編集するのでバッチが切れる）
-3. `recipe: tail` を実行する（`diag` → `diff_stash` → `verify` → 記録 → 完了）
+3. `recipe: tail` を実行する（`diag` → `diff_stash` → `verify({ record: true })` → 完了。記録は verify の中で済む）
 
 `verify` は計画（今の diff の角度の組）を保存し、同じ diff 指紋のあいだは保存済みの結果と合成する。
 `lens` を渡せば計画のうち一部だけ再実行できる（判定不能だった角度だけ投げ直せる）。例:
 `tools.graphhopper_verify({ lens: ["wiring"] })`（配列。値は `v.lenses` の id。計画に無い id はエラー）。
 `add` で角度を足す: `tools.graphhopper_verify({ add: [{ id: "security", title: "認可の抜け", doubt: "認可チェックを飛ばす経路がないか" }] })`。
-`verifier_set` は計画の角度を全部含む results だけ受け付ける（足りない・計画外は拒否。`siblings` だけ計画外でも可）。追い検証が走ると `v.results` に `siblings` が入るので、そのまま渡す（`v.lenses` は計画の id 一覧。`siblings` は持ち越したときだけ入る）。
+`verifier_set` は通常使わない（将来 verify に吸収予定の互換入口）。記録は `verify({ record: true })` が行う。レシピは `level` が返らないとき（旧 plugin・記録失敗）に `stop: "record"` で止まるので、plugin を再読み込みして `recipe: tail` をやり直す（別バッチで `verifier_set` を呼ぶと `v` がスコープ外になり、二重記録の危険もある）。`verifier_set` は計画の角度を全部含む results を受け付け（足りない・計画外は拒否。`siblings` だけ計画外でも可）、追い検証が走ると `v.results` に `siblings` が入る（`v.lenses` は計画の id 一覧。`siblings` は持ち越したときだけ入る）。
 
 **順序（ルール文書を変えた goal と drift の扱い）**
 
 - `AGENTS.md`・`skills/**.md`・`src/agents.ts` を変えた goal は、`recipe: tail` の**前に**
   下の「ルール文書の usability」を済ませる。usability の指摘で文書を直すと差分が変わるので、
-  `tail`（diag → diff_stash → verify → 記録 → complete）は最終版で1回だけ回す
-- `stop: "drift"` が返ったら: `recorded.next` に従い、target=implementing なら
-  `graphhopper_phase({ phase: "implementing" })` で戻して直す。直したら `recipe: start` から
+  `tail`（diag → diff_stash → `verify({ record: true })`（記録込み）→ complete）は最終版で1回だけ回す
+- `stop: "drift"` が返ったら: 返り値の `next` に従う（`next` は条件で変わる。上限で pause したときは
+  resume を含む案内、target=design/requirements は人間待ち）。target=implementing なら
+  `graphhopper_phase({ phase: "implementing" })` で戻して直す。指摘の本文は `v.bodies`
+  （= `tmp/verify-<goal>.json` の `results[].body` と同じ内容）を読む（`next` に保存先が入るのは
+  target=implementing のとき）。直したら `recipe: start` から
   やり直す（advisor なら `start`＋`tail` を1バッチ。ただし下の usability が要る goal は
   usability を挟むので2バッチ）。drift を握り潰して `complete` はできない。
   ルール文書を直した場合は、やり直す前に usability をもう一度通す（下の usability 節の手順から）
-- **差し戻しの回数に上限がある**（`verify_drift_max`、既定 3。0 以下で無効）。`verifier_set` が drift を記録するたびに
+- **差し戻しの回数に上限がある**（`verify_drift_max`、既定 3。0 以下で無効）。`verify({ record: true })`（または `verifier_set`）が drift を記録するたびに
   数え、上限に達すると goal を pause し、出力に `paused: true`・角度ごとの差し戻し回数（再開前の分も含む
   累計なので、上限判定の回数とは合計が一致しないことがある）・選択肢を返す（history の `verify_cap`）。
   このときは**止まってユーザーに聞く**。そのまま続けるなら `goal(resume)`（回数は数え直す）。そのあと
@@ -129,9 +131,9 @@ return { stop: "clean", summaries: v.summaries, completed };
   古い diff を検証したまま complete で初めて止まる、という無駄が出ない
 - **判定の読み取り**: 出力契約（出力の最初に出す json フェンス `level`/`target`/`summary`。本文が出力上限で切れても判定は読める）は `verify` が
   prompt に足し、`verify` が読む。読めなければ `missing` に入り、記録に進まない
-- **集約**: `level`/`target` の決定は `verifier_set` の機械集約（`state.aggregateVerdicts`）。
-  レシピは `recorded.level` を見るだけで、メインの裁量で drift を握り潰せない
-- **自己完結**: `verifier_set` は results が空だと機械的に拒否する（self-graded 完了防止）。
+- **集約**: `level`/`target` の決定は `verify({ record: true })` と `verifier_set` の共通処理（`src/verdict-record.ts` → `state.aggregateVerdicts`）が機械で行う。
+  レシピは `v.level` を見るだけで、メインの裁量で drift を握り潰せない
+- **自己完結**: `verify({ record: true })` / `verifier_set` は results が空だと機械的に拒否する（self-graded 完了防止）。
   route=advisor でも第三者チェック（verifier）は省略できない
 
 #### simplify の適用（メインの仕事。agent は提案のみ）
@@ -197,7 +199,7 @@ goal 開始時の会話が `.graphhopper/plans/<goal>.intent.md` に `me:` / `as
 
 #### diff ゲート（design g-mwd3n5bo）
 
-**verifier clean の後に差分を変えると `complete` は止まる**。`verifier_set` が検証時点の
+**verifier clean の後に差分を変えると `complete` は止まる**。`verify({ record: true })` / `verifier_set` が検証時点の
 差分の sha1 を記録し、complete 時に現在値と照合する。止められたら冒頭の `recipe: tail` を
 もう一度回す。人間が問題ないと判断した場合だけ `force: true` を使う
 （監査の `goal_complete` に `diff_gate: forced` が残る）。VCS が無い・baseline が取れない

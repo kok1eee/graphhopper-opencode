@@ -385,7 +385,7 @@ export function registerCoreTools(
           if (a.state.last_verifier?.level !== "clean") {
             const r = gate(
               "verifier",
-              "error: complete には直近の graphhopper_verifier_set（集約 clean）が必要です（self-graded 完了は禁止）。" +
+              "error: complete には直近の graphhopper_verify({record:true})（集約 clean）が必要です（self-graded 完了は禁止）。" +
                 "小diffで verifier fan-out が不要なら、人間の明示的な判断がある場合のみ force: true を使ってください。",
             );
             if (r) return text(r);
@@ -398,7 +398,7 @@ export function registerCoreTools(
           if (mismatch) {
             const r = gate(
               "diff_hash",
-              "error: 検証後に差分が変わっています（verifier clean の時点と不一致）。graphhopper_verifier_set で再検証してから complete してください。" +
+              "error: 検証後に差分が変わっています（verifier clean の時点と不一致）。graphhopper_verify({record:true}) で再検証してから complete してください。" +
                 "差分が問題ないと人間が判断した場合のみ force: true を使ってください（監査ログに diff_gate: forced が残ります）。",
             );
             if (r) return text(r);

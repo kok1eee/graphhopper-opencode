@@ -2489,7 +2489,7 @@ export async function measureProgressEvidence(
   return untracked ? `${hash}+${untracked}` : hash;
 }
 
-/** diff_stash 時点の指紋を保存する（verifier_set が verdict へ写す） */
+/** diff_stash 時点の指紋を保存する（verify({record:true}) / verifier_set が verdict へ写す） */
 export function setStashDiffHash(root: string, hash: string | null): void {
   const state = readState(root);
   writeState(root, { ...state, stash_diff_hash: hash });

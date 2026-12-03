@@ -23,7 +23,7 @@ const NEXT_TOOLS: Record<state.Phase, string> = {
   implementing:
     "- `graphhopper_set_eval` → `graphhopper_edit` → `graphhopper_todo`。手順は skills/graphhopper/SKILL.md",
   polish:
-    "- `graphhopper_router_check` → `graphhopper_diag` → `graphhopper_diff_stash` → `graphhopper_verify` → `graphhopper_verifier_set`。レシピは skills/graphhopper/refs/verifier.md",
+    "- `graphhopper_router_check` → `graphhopper_diag` → `graphhopper_diff_stash` → `graphhopper_verify({record:true})`（記録込み）→ `graphhopper_goal(complete)`。レシピは skills/graphhopper/refs/verifier.md",
   done: '- `graphhopper_goal` (action: "complete")',
 };
 

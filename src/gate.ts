@@ -44,7 +44,7 @@ export const PHASE_ACTION: Record<state.Phase, string> = {
     "eval が赤いときは skills/graphhopper/refs/debugging.md の順（再現→局所化→縮小→根本原因→再発防止→検証）で直し、次の機能に進まない。1 タスクは ~100 行まで。範囲外の改善は直さず報告する。" +
     ASK_VIA_QUESTION,
   polish:
-    "Code Mode のレシピを実行する: skills/graphhopper/refs/verifier.md の recipe: start → recipe: tail を上から順に execute に貼る（advisorは1バッチ、polishは start→simplify適用→tail の2バッチ）。simplify は route=polish のときだけ（router_check の simplify）。適用はメインが Read と edit で行い、critical は挙動不変・局所のみ自動、high は人間確認、medium/note は報告のみ。順序は diag → diff_stash → verify（graphhopper_verify が指紋3つを照合する）。第三者チェック（verifier）は省略不可、level/target の集約は verifier_set が機械で行う。" + ASK_VIA_QUESTION,
+    "Code Mode のレシピを実行する: skills/graphhopper/refs/verifier.md の recipe: start → recipe: tail を上から順に execute に貼る（advisorは1バッチ、polishは start→simplify適用→tail の2バッチ）。simplify は route=polish のときだけ（router_check の simplify）。適用はメインが Read と edit で行い、critical は挙動不変・局所のみ自動、high は人間確認、medium/note は報告のみ。順序は diag → diff_stash → verify（graphhopper_verify が指紋3つを照合する）。第三者チェック（verifier）は省略不可、level/target の集約と記録は verify({record:true})（共通処理 src/verdict-record.ts）が機械で行う。" + ASK_VIA_QUESTION,
   done: "完了済み。graphhopper_goal(action: 'complete') を確認",
 };
 

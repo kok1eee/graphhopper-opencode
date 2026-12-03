@@ -24,6 +24,7 @@ import { rubricStatus } from "../../../src/verify";
 import { formatScoreboard } from "../../../src/scoreboard-format";
 import { catalogPolicyWarning } from "../../../src/bake";
 import { buildAnglePrompt, extractJsonBlock, invokeFailure, parseLensVerdict } from "../../../src/verify";
+import { recordVerifierVerdict } from "../../../src/verdict-record";
 import {
   SIBLINGS,
   SIBLINGS_ID,
@@ -137,9 +138,9 @@ export function registerOpsTools(
       const recorded = await state.recordRouterCheckWithRisk($, root, baseline, diffLines, route);
       let next: string;
       if (route === "polish") {
-        next = "refs/verifier.md の polish レシピ: diff_stash → simplify → 適用 → diag → diff_stash → verify → verifier_set";
+        next = "refs/verifier.md の polish レシピ: diff_stash → simplify → 適用 → diag → diff_stash → verify({record:true}) → complete";
       } else {
-        next = "refs/verifier.md の advisor レシピ: diag → diff_stash → verify → verifier_set → phase → goal";
+        next = "refs/verifier.md の advisor レシピ: diag → diff_stash → verify({record:true}) → complete";
       }
       const slots = angleSlots({ route, difficulty: active.state.difficulty });
       const simplify = route === "polish";
@@ -193,7 +194,7 @@ export function registerOpsTools(
   editor.add({
     name: "graphhopper_verifier_set",
     description:
-      'verifier結果を記録する（polish/advisor共通・唯一の記録入口）。resultsを渡すとlevel/targetは機械集約される（drift かつ target=implementing なら implementing に巻き戻し可能。target=design/requirementsは人間のhand-back待ち）。self-graded完了防止のため、resultsが空（=verifierを一度も呼んでいない）場合はエラーになる。drift を記録するたびに回数を数え、上限（verify_drift_max・既定3）に達したら goal を pause して paused=true を返す（止まってユーザーに聞く）。graphhopper_verify の返り値 out.results をそのまま渡せる（呼び出し例: {"results":[{"lens":"agreement","level":"clean"}],"reason":"要約1〜3文"}）。キーは results[].lens / results[].level / results[].summary / results[].target / results[].model / results[].severity / results[].prior / reason / model のみ',
+      'verifier結果を記録する（互換用。通常は graphhopper_verify({record:true}) を使う。併用すると二重記録になり drift 回数が水増しされるので、単独で使うときだけ results を渡す）。resultsを渡すとlevel/targetは機械集約される（drift かつ target=implementing なら implementing に巻き戻し可能。target=design/requirementsは人間のhand-back待ち）。self-graded完了防止のため、resultsが空（=verifierを一度も呼んでいない）場合はエラーになる。drift を記録するたびに回数を数え、上限（verify_drift_max・既定3）に達したら goal を pause して paused=true を返す（止まってユーザーに聞く）。キーは results[].lens / results[].level / results[].summary / results[].target / results[].model / results[].severity / results[].prior / reason / model のみ',
     input: S.obj(
       {
         results: S.arrOf(
@@ -240,88 +241,20 @@ export function registerOpsTools(
         reason: string;
         model?: string;
       };
-      const results = args.results ?? [];
-      const active = state.getActive(root);
-      // 検証した差分の指紋（stash 時点。無ければ現在の全文 diff）
-      const baseline = await state.resolveBaseline($, root, active?.state ?? null);
-      const diffHash =
-        state.getStashDiffHash(root) ??
-        (await state.computeDiffHash($, root, baseline));
-      const savedPlan = active ? state.readSavedVerify(root, active.goal.id)?.plan ?? null : null;
-      const rejected = state.checkVerifierResults(results, { plan: savedPlan, diffHash });
-      if (rejected) throw new Error(rejected.replace(/^error:\s*/, ""));
-      const decided = state.aggregateVerdicts(results);
-      const severityEntries = state.collectSeverity(results);
-      const result = state.setVerifierVerdict(root, {
-        level: decided.level,
+      const recorded = await recordVerifierVerdict($, root, state.getActive(root), args.results ?? [], {
         reason: args.reason,
-        target: decided.target,
-        lens: results.map((r) => r.lens),
-        angles: results.map((r) => ({
-          lens: r.lens,
-          level: r.level,
-          ...(r.summary ? { summary: r.summary } : {}),
-          ...(r.prior ? { prior: r.prior } : {}),
-        })),
         model: args.model,
-        models: results.map((r) => r.model ?? args.model ?? null),
-        diff_hash: diffHash,
-        severity: severityEntries,
       });
-      /* severity の矛盾（clean なのに must-fix）は記録だけ（判定は変えない） */
-      const sev = state.sumSeverity(severityEntries);
-      if (decided.level === "clean" && sev.must_fix > 0 && active) {
-        state.recordEvent(root, { type: "severity_inconsistent", goal: active.goal.id, must_fix: sev.must_fix });
-      }
-      const lens = results.map((r) => r.lens);
-      if (result.last_verifier?.level === "clean") {
-        const next = "graphhopper_goal(action: 'complete')（done への遷移は complete が行う）";
-        return structured(
-          {
-            level: "clean" as const,
-            lens,
-            next,
-            paused: false,
-            verify_drift_count: result.verify_drift_count,
-          },
-          `verifier verdict: clean\n同じターン内で続けること: ${next}。途中で報告して止まらない。`,
-        );
-      }
-      /* 差し戻しの回数を数え、上限なら pause して人間に聞く（design g-mwoxgpsa） */
-      const cap = state.noteVerifyDrift(root);
-      // 差し戻しの本文は tmp/verify-<goal>.json にしか残らない。コンパクション後も読めるよう next で場所を渡す
-      const readBodies = active
-        ? `.graphhopper/tmp/verify-${active.goal.id}.json の results[].body を Read し、指摘ごとに直した場所を .graphhopper/plans/${active.goal.id}.log.md に 1 行ずつ書く`
-        : "verifier の指摘本文（.graphhopper/tmp/verify-<goal>.json の results[].body）を Read し、指摘ごとに直した場所を記録する";
-      const next = cap.capped
-        ? "ユーザーに聞く（続けるなら graphhopper_goal(action: 'resume')。巻き戻しが要るならそのあと graphhopper_phase(phase: 'implementing') / 見直すなら resume のあと graphhopper_phase(phase: 'designing')）"
-        : decided.target === "implementing"
-          ? `graphhopper_phase(phase: 'implementing') で巻き戻す。戻したら ${readBodies}`
-          : "人間の hand-back を待つ（design/requirementsは自動で戻らない）";
-      const byLens = cap.byLens.map((x) => `${x.lens} ${x.count}`).join(" / ");
-      const capLine = cap.capped
-        ? [
-            `差し戻しが上限（${cap.max} 回）に達したため goal を pause した（自動継続は止まる）。`,
-            `角度ごとの差し戻し（再開前の分も含む累計）: ${byLens}`,
-            "この場で止まり、ユーザーに聞くこと。続けるなら graphhopper_goal(action: 'resume')（回数は数え直す）→ 巻き戻し先が implementing なら graphhopper_phase(phase: 'implementing')（design/requirements は人間待ち）、見直すなら resume のあと graphhopper_phase(phase: 'designing')（順序は resume が先）。勝手に resume しない。",
-          ].join("\n")
-        : `差し戻し ${cap.count}/${cap.max} 回目。`;
       return structured(
         {
-          level: "drift" as const,
-          ...(decided.target ? { target: decided.target } : {}),
-          lens,
-          next,
-          paused: cap.capped,
-          verify_drift_count: cap.count,
+          level: recorded.level,
+          ...(recorded.target ? { target: recorded.target } : {}),
+          lens: recorded.lens,
+          next: recorded.next,
+          paused: recorded.paused,
+          verify_drift_count: recorded.verify_drift_count,
         },
-        [
-          `verifier verdict: drift -> ${decided.target ?? "-"}`,
-          `reason: ${args.reason}`,
-          `lens: ${results.map((r) => `${r.lens}=${r.level}`).join(",")}`,
-          capLine,
-          `次: ${next}`,
-        ].join("\n"),
+        recorded.text,
       );
     },
   });
@@ -417,7 +350,7 @@ export function registerOpsTools(
   editor.add({
     name: "graphhopper_verify",
     description:
-      "verifier を角度ごとに同期実行し、verifier_set にそのまま渡せる results を返す（記録はしない）。角度は、前の diff で drift だった角度の持ち越し＋選ぶ役（verifier 1 回）が選んだ角度＋常設の agreement で、計画として sidecar に保存される。add で角度を足せる（枠の外・1 つの diff につき 2 個まで）。1 巡目に drift があれば、同じ種類の問題を探す追い検証（siblings）を 1 回だけ続けて走らせる。前提: 同じ diff で graphhopper_diag → graphhopper_diff_stash を済ませておくこと（指紋が3つ揃わなければ throw）。判定を読めなかった角度は missing に入る（results が欠けるので進めない）。lens は計画のうち一部だけ走らせ直す指定、add は計画に角度を足す指定（同時に渡せる）",
+      "verifier を角度ごとに同期実行し、verifier_set にそのまま渡せる results を返す（既定では記録しない）。record: true なら実行後に同じ関数で記録し、level/target/next/paused/verify_drift_count も返す。角度は、前の diff で drift だった角度の持ち越し＋選ぶ役（verifier 1 回）が選んだ角度＋常設の agreement で、計画として sidecar に保存される。add で角度を足せる（枠の外・1 つの diff につき 2 個まで）。1 巡目に drift があれば、同じ種類の問題を探す追い検証（siblings）を 1 回だけ続けて走らせる。前提: 同じ diff で graphhopper_diag → graphhopper_diff_stash を済ませておくこと（指紋が3つ揃わなければ throw）。判定を読めなかった角度は missing に入る（results が欠けるので進めない）。lens は計画のうち一部だけ走らせ直す指定、add は計画に角度を足す指定（同時に渡せる）。record: true なら、判定が揃ったときに限り verifier_set と同じ関数で記録し、level/target/next/paused/verify_drift_count も返す（missing があれば記録せずに止まる）",
     input: S.obj(
       {
         lens: S.arrOf(S.str("角度の id"), "実行する角度（計画の一部だけ走らせ直す。省略時は結果の無い角度すべて）"),
@@ -434,6 +367,7 @@ export function registerOpsTools(
           "計画に足す角度（枠の外。1 つの diff につき 2 個まで）",
         ),
         model: S.optStr("verifier のモデル上書き（provider/model）。config の model_allow/model_deny で検査される"),
+        record: S.bool("実行後に判定を記録する（既定 false）。true なら verifier_set と同じ関数で記録し、level/target/next/paused/verify_drift_count も返す。missing があるときは記録しない"),
         timeoutMs: S.num("角度あたりの timeout ms（既定300000・上限600000）"),
         delayMs: S.num("起動ずらしの間隔 ms（既定5000。claude-oauth の単一プロキシ対策）"),
       },
@@ -454,7 +388,7 @@ export function registerOpsTools(
             },
             ["lens", "level"],
           ),
-          "verifier_set にそのまま渡せる results",
+          "verify({record:true}) に渡せる結果（記録は verify が行う）",
         ),
         summaries: S.arrOf(
           S.obj({ lens: S.str("角度の id"), summary: S.str("その角度の判定要約") }, ["lens", "summary"]),
@@ -468,10 +402,15 @@ export function registerOpsTools(
             { lens: S.str("角度の id"), reason: S.str("読めなかった理由") },
             ["lens", "reason"],
           ),
-          "判定を読めなかった角度（空でなければ verifier_set に進まない）",
+          "判定を読めなかった角度（空でなければ記録に進まない）",
         ),
         lenses: S.arrOf(S.str("角度の id"), "今回の計画（agreement を含む）"),
-        diff_hash: S.str("検証した diff の指紋（verifier_set が記録する値）"),
+        diff_hash: S.str("検証した diff の指紋（record 時に verdict へ写す値）"),
+        level: S.enumOf(["clean", "drift"], "record: true のときの機械集約された最終判定"),
+        target: S.enumOf(["implementing", "design", "requirements"], "record: true かつ drift のときの巻き戻し先"),
+        next: S.str("record: true のときの次にやること（1行）"),
+        paused: S.bool("record: true のとき、差し戻しの上限に達して goal を pause したか"),
+        verify_drift_count: S.num("record: true のとき、この goal で drift と判定した回数"),
       },
       ["results", "summaries", "bodies", "missing", "lenses", "diff_hash"],
     ),
@@ -482,6 +421,7 @@ export function registerOpsTools(
         model?: string;
         timeoutMs?: number;
         delayMs?: number;
+        record?: boolean;
       };
       const active = state.getActive(root);
       if (!active) throw noActiveError();
@@ -765,28 +705,48 @@ export function registerOpsTools(
       }
 
       const shown = results.filter((r) => plan.entries.some((e) => e.id === r.lens) || r.lens === SIBLINGS_ID);
+      const resultsForRecord = shown.map((r) => ({
+        lens: r.lens,
+        level: r.level,
+        ...(r.summary ? { summary: r.summary } : {}),
+        ...(r.target ? { target: r.target } : {}),
+        ...(r.model ? { model: r.model } : {}),
+        ...(r.severity ? { severity: r.severity } : {}),
+        ...(r.prior ? { prior: r.prior } : {}),
+      }));
+      /* record: true なら結果が揃ったときだけ同じ関数で記録する（missing は記録しない） */
+      const recorded =
+        args.record && missing.length === 0
+          ? await recordVerifierVerdict($, root, active, resultsForRecord, {
+              diffHash: current,
+              model: modelName ?? undefined,
+            })
+          : null;
       return structured(
         {
-          results: shown.map((r) => ({
-            lens: r.lens,
-            level: r.level,
-            ...(r.summary ? { summary: r.summary } : {}),
-            ...(r.target ? { target: r.target } : {}),
-            ...(r.model ? { model: r.model } : {}),
-            ...(r.severity ? { severity: r.severity } : {}),
-            ...(r.prior ? { prior: r.prior } : {}),
-          })),
+          results: resultsForRecord,
           summaries: shown.map((r) => ({ lens: r.lens, summary: r.summary })),
           bodies: bodiesOf,
           missing,
           lenses: plan.entries.map((e) => e.id),
           diff_hash: current,
+          ...(recorded
+            ? {
+                level: recorded.level,
+                ...(recorded.target ? { target: recorded.target } : {}),
+                next: recorded.next,
+                paused: recorded.paused,
+                verify_drift_count: recorded.verify_drift_count,
+              }
+            : {}),
         },
         [
           ...notes,
-          missing.length
-            ? `verify: 判定不能 ${missing.map((m) => `${m.lens}(${m.reason})`).join(", ")} — 記録せずに止まる`
-            : `verify: ${shown.map((r) => `${r.lens}=${r.level}`).join(", ")}（次: verifier_set に results を渡す）`,
+          recorded
+            ? recorded.text
+            : missing.length
+              ? `verify: 判定不能 ${missing.map((m) => `${m.lens}(${m.reason})`).join(", ")} — 記録せずに止まる`
+              : `verify: ${shown.map((r) => `${r.lens}=${r.level}`).join(", ")}（次: graphhopper_verify({ record: true }) で記録する。互換: verifier_set）`,
         ].join("\n"),
       );
     },
