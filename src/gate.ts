@@ -90,7 +90,7 @@ export function phaseGuideText(active: state.ActiveLoop | null, sessionID: strin
 export const ORACLE_ASK =
   "graphhopper_invoke(agent: 'graphhopper-oracle') に相談せよ。これまでの失敗試行（何を試して何が起きたか）を prompt に渡すこと。";
 
-/* （旧buildJevPromptは削除。入口判定は decision.ts のdecideRouteに移管） */
+/* （旧buildJevPromptは削除。入口判定は decision.ts のdecideRouteに集約。自動実行は廃止し手動のみ） */
 
 /* design gate・信号A計数の対象tool（D2a/D2b）。before/after両hookで共有する
  * 単一の真実源。3名のいずれかが漏れると新tool経由でgate/stuck検知が

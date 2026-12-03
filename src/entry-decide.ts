@@ -1,13 +1,14 @@
 /**
- * entry-decide — 入口 route 判定の hook 自動化。
+ * entry-decide — 入口 route 判定の純ロジックと記録。
+ *
+ * 2026-12-03 に hook からの自動実行を廃止した。現在の呼び出し元は手動ツール
+ * （graphhopper_decide）とテストだけ。関数は戻せるように残している。
  *
  * 役割:
- * - ユーザー入力ごとに d1 で route を判定し、`.graphhopper/decisions.jsonl` に記録する
+ * - 判定してよい条件（内部 prompt・子セッション・goal 進行中・key 不在・空）を決める
  * - 判定結果をモデルに渡すための注入文を作る
- * - 判定しない条件（内部 prompt・子セッション・goal 進行中・key 不在・空）を決める
+ * - 判定しなかった理由を decisions.jsonl に記録する
  *
- * 純粋ロジック（shouldRunEntryDecide）はここで、IO は decision.ts に任せる。
- * 判定結果は会話に出さない（delivered: false で記録するだけ。g-mwn9al7r）。
  * d1 の HTTP 呼び出しは decision.ts の decideRoute を再利用する（HTTP 部分を複製しない）。
  */
 import {
@@ -20,10 +21,10 @@ import {
 } from "./decision";
 import type { Difficulty } from "./state";
 
-/* 入口判定（裏で 1 回だけ走らせる）の時間上限。会話を止めないので、多少長くてもよい */
+/* 手動判定（decideEntry）の時間上限。自動実行は廃止したので、現在はテストと手動だけ */
 export const ENTRY_DECIDE_TIMEOUT_MS = 5_000;
 
-/** goal start 時の難易度判定の待ち上限。実測の最大 663ms に対して余裕をみる（design g-mwjsd3om 判断4） */
+/** 難易度判定の待ち上限（実測の最大 663ms に余裕。design g-mwjsd3om 判断4）。呼び出し元は現在無い */
 export const GOAL_DIFFICULTY_TIMEOUT_MS = 1_000;
 
 /** plugin 内部 prompt の識別子。ctx.session.prompt に付けて渡す */
@@ -156,8 +157,8 @@ export async function recordEntrySkip(
 }
 
 /**
- * goal start 時の難易度判定（design g-mwjsd3om 判断4）。
- * route は入口 hook が判定済みなので、ここでは題から難易度だけを決める。
+ * 題から難易度を判定する（design g-mwjsd3om 判断4）。
+ * 現在の呼び出し元は無い（goal start の自動判定は 2026-12-03 に廃止）。手動・テスト用に残す。
  *
  * - セッション不明では何もしない（他セッションの判定と二重計上になるため）
  * - API キーが無い環境では判定しない（失敗行が goal ごとに残ると較正が汚れる）

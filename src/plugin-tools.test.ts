@@ -36,6 +36,7 @@ import {
   readTodos,
   getActive,
   readState,
+  setDifficulty,
   setEvalCmd,
   setVerifierVerdict,
   startGoal,
@@ -1838,33 +1839,35 @@ describe("plugin tool: 難易度の判定（design g-mwjsd3om 判断4・6）", (
     }
   };
 
-  test("start は題から難易度を判定して state に入れる", async () => {
-    const root = tmpRoot();
-    await withD1(d1Fetch("normal", 0.7), async () => {
-      const out = await tools(root)
-        .get("graphhopper_goal")!
-        .execute({ action: "start", title: "普通の機能追加" }, { sessionID: "s1" });
-      expect(textOf(out)).toContain("difficulty=normal");
-      expect(readState(root).difficulty).toBe("normal");
-    });
-  });
-
-  test("d1 が使えないときは呼ばずに difficulty: null で始める", async () => {
+  test("start は d1 を呼ばず difficulty: null で始める（2026-12-03 廃止）", async () => {
     const root = tmpRoot();
     let calls = 0;
-    await withD1(null, async () => {
-      /* 仕様は「d1 が使えないときは API を呼ばない」。時間ではなく回数で確かめる */
-      globalThis.fetch = (async () => {
+    await withD1(
+      (async () => {
         calls += 1;
-        return { ok: true, json: async () => ({ answers: {} }) } as unknown as Response;
-      }) as unknown as typeof fetch;
-      const out = await tools(root)
-        .get("graphhopper_goal")!
-        .execute({ action: "start", title: "題" }, { sessionID: "s1" });
-      expect(textOf(out)).not.toContain("difficulty=");
-      expect(readState(root).difficulty).toBeNull();
-    });
+        return {
+          ok: true,
+          json: async () => ({ answers: { difficulty: { choice: "hard", confidence: 0.9 } } }),
+        } as unknown as Response;
+      }) as unknown as typeof fetch,
+      async () => {
+        const out = await tools(root)
+          .get("graphhopper_goal")!
+          .execute({ action: "start", title: "普通の機能追加" }, { sessionID: "s1" });
+        expect(textOf(out)).not.toContain("difficulty=");
+        expect(readState(root).difficulty).toBeNull();
+      },
+    );
     expect(calls).toBe(0);
+    const decisionsPath = join(root, ".graphhopper", "decisions.jsonl");
+    const rows = existsSync(decisionsPath)
+      ? readFileSync(decisionsPath, "utf8")
+          .trim()
+          .split("\n")
+          .filter(Boolean)
+          .map((l) => JSON.parse(l) as Record<string, unknown>)
+      : [];
+    expect(rows.some((r) => r.kind === "difficulty")).toBe(false);
   });
 
   test("implementing 遷移で決めたことから hard に上げる", async () => {
@@ -1898,13 +1901,10 @@ describe("plugin tool: 難易度の判定（design g-mwjsd3om 判断4・6）", (
     });
   });
 
-  /** 題の判定を from にして goal を始め、決定記録を書く */
+  /** goal を始め、必要なら難易度を直接置いて決定記録を書く（goal start は判定しない） */
   const startWith = async (root: string, from: "easy" | "normal" | null, decided: string) => {
-    await withD1(from ? d1Fetch(from, 0.95) : null, async () => {
-      await tools(root)
-        .get("graphhopper_goal")!
-        .execute({ action: "start", title: "題" }, { sessionID: "s1" });
-    });
+    startGoal(root, "題", "s1");
+    if (from) setDifficulty(root, from);
     expect(readState(root).difficulty).toBe(from);
     writeFileSync(
       planPath(root, getActive(root)!.goal.id),

@@ -304,7 +304,7 @@ export interface LoopState {
   gate_modes: GateModes | null;
   /** goal 開始時に凍結した採点基準の sha1（design g-mwmnvx3x 判断1）。null＝未凍結 */
   rubric_hash: string | null;
-  /** 入口判定の難易度。null＝未判定（昇格しない） */
+  /** 難易度。null＝未判定（goal start では判定せず、implementing の判定で hard にだけ上がる） */
   difficulty: Difficulty | null;
   /** 入口判定(decide)の較正ログ id。decisions.jsonl の decide 行と outcome 行を結ぶ。null＝未判定 */
   decision_id: string | null;
@@ -1316,7 +1316,7 @@ export function startGoal(
   next.decision_id = sessionID
     ? readSessionDecisionId(root, sessionID)
     : readLastDecisionId(root);
-  /* 難易度は start 時の題の判定（judgeGoalDifficulty）。無ければ null＝未判定 */
+  /* 難易度は goal start では判定しない（null＝未判定）。implementing の判定し直しで hard に上がる */
   next.difficulty = opts?.difficulty ?? null;
   writeState(root, next);
   recordEvent(root, {

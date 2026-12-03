@@ -25,24 +25,18 @@ designing は**ユーザーとの質問と合意**の段階で、設計ドキュ
 
 **難易度がどこで決まるか**:
 
-- d1 が **goal の題**を入力に判定する（goal start 時、最大 1.0 秒待つ）。
-- implementing へ移るときに、題と決定記録の「決めたこと」からもう一度判定し、**上がる方向だけ**反映する。
-  書き換わるのは次の 2 通りだけで、それ以外（下がる・同じ・判定できない）は何も変えない。
-  - easy の goal に normal と出た → normal にする
-  - easy・normal・判定なしの goal に hard と出た → hard にする（cascade の昇格を伴う）
-
-  判定なしの goal に normal と出た場合は、書き換えない側に入る（判定なしは normal と同じ扱いのため）。
-- 下限はラベル別: easy 0.9 / normal 0.4 / hard 0.6（goal start 時）。implementing へ移るときの判定し直しだけ、
-  hard の下限を 0.7 に上げる。判定できない・下限未満は「判定なし」で、normal と同じ扱い
-  （判定し直しで「判定なし」になったときは、元の難易度のまま）。
-  「判定できない」と「下限未満」のどちらだったかは `.graphhopper/decisions.jsonl` の `kind: "difficulty"` 行で分かる。
-- 難易度が効く先は、cascade の昇格と、verify の角度の枠（easy は 1。それ以外は変更の大きさで 2 か 4）。
+- goal start では判定しない（`difficulty: null` で始まる）。
+- implementing へ移るときに、題と決定記録の「決めたこと」から 1 回だけ判定し、**上がる方向だけ**反映する。
+  書き換わるのは hard だけで（easy・normal・判定なしの goal に hard と出たとき）、下がる・同じ・判定できないは何も変えない。
+- 下限は hard 0.7（implementing の判定）。判定できない・下限未満は「判定なし」で、元の難易度のまま。
+  `.graphhopper/decisions.jsonl` の `kind: "difficulty"` 行で分かる。
+- 難易度が効く先は cascade の昇格（hard）。verify の角度の枠は easy が 1 だが、goal start で判定しない今は easy にならないので、実質は `router_check` の route で 2 か 4。
   advisor を呼ぶかは難易度で縛らない（メインとユーザーの裁量）。
 
 phase 案内（次のアクションの全文）は system ではなく**会話の中**に届く。
 `<context key="graphhopper-phase">` が現在の phase と次のアクションで、新しい値が前の値を置き換える
 （古い案内は無効）。handoff の通知は `## graphhopper handoff メモ` で始まるメッセージとして届く。
-入口判定（d1）は会話に出さず、裏で `decisions.jsonl` に記録するだけ（goal を立てるかは変更の大きさで決める）。goal start・`graphhopper_phase`・resume・handoff load の応答にも
+goal start・`graphhopper_phase`・resume・handoff load の応答にも
 `次:` の形で同じ案内が出る（自動遷移では出ない）。案内が見当たらないときは `graphhopper_status` で
 確認する。同期に失敗したときは継続メッセージに全文が付く。
 
@@ -127,7 +121,7 @@ verifier clean の後に差分を変えると `complete` は止まる（検証�
 ## フェーズ
 
 `route=polish` / `route=advisor` は `graphhopper_router_check` が diff の大きさで決める**検証の重さの名前**
-（polish=大きい diff / advisor=小さい diff）。`graphhopper-advisor`（相談役の agent）とは別物で、入口判定とも関係ない。
+（polish=大きい diff / advisor=小さい diff）。`graphhopper-advisor`（相談役の agent）とは別物。
 
 ```
 designing → implementing → router_check → polish ─┬─ route=polish:  simplify → verifier（角度 1+4）
@@ -139,17 +133,11 @@ designing → implementing → router_check → polish ─┬─ route=polish:  
 
 ### 入口判定（goal か direct か）
 
-フルループが大袈裟な作業を弾く入口判定。**判定は plugin の hook が裏で自動で走らせ、記録だけ残す**
-（メッセージ受付時に d1 を投げっぱなしにし、`decisions.jsonl` に残す。会話には出さず、待ち時間も無い）。
-`LIQUID_API_KEY` が要る。無いときは判定を走らせないので、`decisions.jsonl` に decide 行は残らず、
-`goal_start` の `decision_id` も空になる（行動には影響しない）:
+自動判定は行わない（2026-12-03 に廃止）。goal を立てるかはメインが決める（複数ファイル・設計判断にまたがるなら goal）。
 
-- 判定は 2 択: **goal** / **direct**。旧 5 値は direct 以外すべて goal に寄せる
-- **判定は行動を縛らない**。goal を立てるかは、変更が複数ファイル・設計判断にまたがるかで決める
-- 判定結果は `.graphhopper/decisions.jsonl` に自動記録される（route・confidence・rawChoice・レイテンシ・
-  `delivered: false`）。`goal_start` の履歴に `decision_id` が入るので、判定と結果を後から突き合わせられる
-- 手動で判定し直したいときだけ `graphhopper_decide(request)`
-- 難易度は入口判定では聞かない。goal start 時に題から別の呼び出しで判定する（上の「難易度がどこで決まるか」）
+- 手動で判定が欲しいときだけ `graphhopper_decide(request)`（結果は `decisions.jsonl` に記録される）
+- 自動の入口判定・nudge・shadow は走らないので、通常のメッセージで d1 は呼ばれない
+- goal start の難易度は判定しない（implementing の判定し直しだけ。上の「難易度がどこで決まるか」）
 
 ### designing
 

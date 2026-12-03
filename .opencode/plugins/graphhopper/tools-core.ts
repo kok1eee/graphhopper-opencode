@@ -23,7 +23,6 @@ import {
   formatDecisionSummary,
 } from "../../../src/decision";
 import { finishCascade, maybeRequestCheckpoint, syncCascade } from "./cascade";
-import { judgeGoalDifficulty } from "../../../src/entry-decide";
 import { appendDesigningTurns, formatIntentLine, renderIntent } from "../../../src/intent";
 import { catalogPolicyWarning } from "../../../src/bake";
 import * as state from "../../../src/state";
@@ -183,12 +182,9 @@ export function registerCoreTools(
               `error: goal "${active.goal.title}" is already active. complete or pause it first.`,
             );
           }
-          /* 難易度は題から判定する。d1 を使えない環境では judgeGoalDifficulty が
-           * 待たずに null を返す。上限 1.0 秒。 */
-          const judged = await judgeGoalDifficulty(root, sessionID || null, args.title);
-          const a = state.startGoal(root, args.title, sessionID, {
-            difficulty: judged,
-          });
+          /* 難易度は goal start では判定しない（null で始め、implementing の
+           * 判定し直しで hard に上がれば cascade を昇格する） */
+          const a = state.startGoal(root, args.title, sessionID);
           try {
             const captured = await state.captureStartBaseline($, root);
             if (captured) {
@@ -611,14 +607,13 @@ export function registerCoreTools(
 
   editor.add({
     name: "graphhopper_decide",
-    description: "d1 decision-modelで入口routeを判定する（jev置換。通常の入口判定はhookが自動実行する。これは手動用）。requestを渡すとroute＋confidenceを返す。stateは書かない",
+    description: "d1 decision-modelで入口routeを判定する（手動専用。自動の入口判定は 2026-12-03 に廃止した）。requestを渡すとroute＋confidenceを返す。stateは書かない",
     input: S.obj({ request: S.str("これからやる内容のテキスト") }, ["request"]),
     execute: async (input: unknown, context: unknown) => {
       const args = input as { request: string };
       const r = await decideRoute(args.request, fetch, {
         root,
-        /* 手動判定もセッションに紐付ける。goal start の保険が同じ decide 行を
-         * 見つけて二重に走らないようにする */
+        /* 手動判定もセッションに紐付ける（decisions.jsonl の sessionID を残す） */
         sessionID: sess(gh, context as Ctx) || null,
       });
       return text(

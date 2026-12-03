@@ -28,15 +28,7 @@ import { INTENT_MAX_FETCH_CHARS } from "../../../src/intent";
 import { describeModelDenial } from "../../../src/model-policy";
 import { resolveCompactDb, runCompactGate } from "../../../src/compact";
 import { goalResumeContext } from "../../../src/gate";
-import {
-  decideEntry,
-  entryNudge,
-  INTERNAL_PROMPT_METADATA_KEY,
-  isInternalPrompt,
-  recordEntrySkip,
-  shouldRunEntryDecide,
-} from "../../../src/entry-decide";
-import { decisionAvailable, logDecision } from "../../../src/decision";
+import { INTERNAL_PROMPT_METADATA_KEY } from "../../../src/entry-decide";
 import { isFailedEvent, isInterruptedEvent } from "../../../src/events";
 import { evaluateGuard, isMidRoundRestart, type GuardPauseReason } from "../../../src/loop-guard";
 import { watchGoal } from "../../../src/goal-watch";
@@ -54,7 +46,7 @@ const SYSTEM_GUIDE = `## graphhopper（常駐）
 
 この環境には graphhopper プラグインが常駐している。複数ファイルにまたがる変更・設計判断を含む実装を依頼されたら、手を付ける前に graphhopper_goal(action: "start", title: ...) でループを開始する。単一ファイルの小修正・質問への回答・一回きりのコマンド実行程度なら、ループを作らず直接対応してよい。
 
-入口の route 判定（d1）はプラグインが裏で自動実行し、記録だけ残す（会話には出ない）。goal を立てるかは、変更が複数ファイル・設計判断にまたがるかで自分で決める。d1 は direct・判定不能・内部/子セッション/goal進行中には走らない。
+入口の route 判定は自動では走らない。goal を立てるかは、変更が複数ファイル・設計判断にまたがるかで自分で決める（迷ったら graphhopper_decide / graphhopper_invoke(graphhopper-advisor) を手動で使える）。
 
 designing フェーズでは source ファイルの edit/write は物理的にブロックされる（書けるのは .graphhopper/plans/ 配下の design ドキュメントだけ）。まずユーザーに質問して合意を取り（答えが出るまで自動継続は止まる）、決定記録（決めたこと／やらないこと／完了の確かめ方）を書いてから implementing に遷移して実装する。
 
@@ -407,7 +399,7 @@ export async function registerHooks(gh: Gh): Promise<() => void> {
     }
   });
 
-  /* メッセージ受付: phase案内の同期・入口判定・handoff 案内をここでまとめる
+  /* メッセージ受付: phase案内の同期・handoff 案内・unreadable 通知をここでまとめる
    * （design g-mwj6481n 判断3・5）。受付の遅れの上限は PROMPT_HOOK_BUDGET_MS の 1 つだけで、
    * 子セッション判定・phase案内の同期を直列に積まない。
    * system は変えず、案内は synthetic（履歴に残り、同じ呼び出しに入る）で積む。 */
@@ -420,12 +412,12 @@ export async function registerHooks(gh: Gh): Promise<() => void> {
       const deadline = Date.now() + PROMPT_HOOK_BUDGET_MS;
       const active = state.getActive(root);
 
-      /* phase案内の同期は d1 と並列に走らせる（再起動後・別セッションでの状態変化を回収） */
+      /* phase案内の同期は子セッション判定と並列に走らせる（再起動後・別セッションでの状態変化を回収） */
       const guideSync = syncPhaseGuide(gh, sessionID);
 
       /* 子セッション（subagent）は parentID で判定する。session.created イベントに
        * 依存すると prompt admission が先に走った場合に漏れる（design g-mvj7ddcz 判断2-2）。
-       * 時間切れは null（不明）で、判定も handoff 案内もしない（design g-mwkfisl7 判断2） */
+       * 時間切れは null（不明）で、handoff 案内もしない（design g-mwkfisl7 判断2） */
       const child = await withinBudget(isChildSession(ctx, sessionID), deadline);
 
       /* 状態ファイルが読めない間は自動継続も積まれない。黙って止まらないよう、
@@ -450,62 +442,9 @@ export async function registerHooks(gh: Gh): Promise<() => void> {
         }
       }
 
-      const decision = shouldRunEntryDecide({
-        text,
-        isInternal: isInternalPrompt(e.metadata, text),
-        isChildSession: child,
-        /* paused の goal も対象。loop 進行中（active/paused）は入口判定の対象外 */
-        hasActiveGoal: !!active && active.goal.status !== "done",
-        hasApiKey: decisionAvailable(),
-      });
-      /* 入口判定は裏で 1 回走らせて decisions.jsonl に残す。強い goal 判定だけは、受付予算の
-       * 残りで間に合えば synthetic で 1 行積む（g-mwujrhv6）。届かない回も記録は残る（g-mwn9al7r） */
-      if (decision.run) {
-        const pending = decideEntry(text, fetch, {
-          root,
-          sessionID,
-          messageID: e.messageID ?? null,
-          delivered: false,
-        }).catch((err) => {
-          console.warn(`graphhopper: 入口判定に失敗: ${String(err)}`);
-          return null;
-        });
-        const verdict = await withinBudget(pending, deadline);
-        const nudge = verdict ? entryNudge(verdict) : null;
-        if (nudge && verdict) {
-          /* 記録は synthetic の解決側に置く（待ちが時間切れでも、実際に積めたら残す） */
-          const delivered = ctx.session
-            .synthetic({
-              sessionID,
-              text: nudge,
-              description: "graphhopper 入口判定",
-              resume: false,
-            } as never)
-            .then(async () => {
-              await logDecision(root, {
-                kind: "nudge",
-                decision_id: verdict.id,
-                request: text,
-                result: "delivered",
-                confidence: verdict.confidence,
-                latencyMs: 0,
-                fallback: false,
-                reason: "入口判定の一言を届けた",
-                sessionID,
-                messageID: e.messageID ?? null,
-                delivered: true,
-              });
-            })
-            .catch(() => {});
-          await withinBudget(delivered, deadline);
-        }
-      } else {
-        void recordEntrySkip(root, decision.reason, text, sessionID).catch(() => {});
-      }
-
       /* handoff メモの案内（design g-mvq907g4）。pending かつ write 元でない新セッションに1回だけ。
        * 自動 load はしない（bind は人間の意思で）。subagent には出さない。
-       * 入口判定を回さない入力（goal 進行中・キー無し・内部）でも出す（条件は移設前と同じ）。 */
+       * goal 進行中やキー無しでも出す。 */
       if (
         !handoffChecked.has(sessionID) &&
         !(active && active.state.session_id === sessionID) &&
@@ -660,9 +599,9 @@ export async function registerHooks(gh: Gh): Promise<() => void> {
 }
 
 /** 子セッション（subagent）か。parentID があれば親あり。
- * 取得失敗・時間切れは null（不明）を返す。不明は「判定しない」側に倒す
- * （design g-mwkfisl7 判断2。subagent の内部 prompt を decisions.jsonl に混ぜない）。
- * 不明は判定しないので、待つ意味は薄い。400ms で打ち切る（design g-mwkgfssi 判断4） */
+ * 取得失敗・時間切れは null（不明）を返す。不明は「出さない」側に倒す
+ * （design g-mwkfisl7 判断2。handoff 案内・unreadable 通知を subagent に出さない）。
+ * 不明は出さないので、待つ意味は薄い。400ms で打ち切る（design g-mwkgfssi 判断4） */
 const CHILD_SESSION_LOOKUP_TIMEOUT_MS = 400;
 
 async function isChildSession(

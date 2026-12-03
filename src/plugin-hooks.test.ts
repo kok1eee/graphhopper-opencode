@@ -3,9 +3,8 @@
  *
  * ファイルは src/ に置いている。`.opencode/` は dot-dir で `bun test` の既定走査対象外のため。
  *
- * なぜ必要か: 入口d1判定の除外条件（内部prompt・子セッション・goal進行中・キー無し）は
- * 純関数テストだけでは「prompt hook が実際にその条件を見ている」ことを保証できない。
- * hook 登録 → 呼び出し → decisions.jsonl の記録までを fake ctx で固定する。
+ * なぜ必要か: 入口の自動判定を廃止したこと（prompt hook が d1 を呼ばない）と、
+ * handoff 案内・unreadable 通知の配線を、hook 登録 → 呼び出しまで fake ctx で固定する。
  */
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -23,12 +22,15 @@ function tmpRoot(): string {
 }
 
 function readRows(root: string): Array<Record<string, unknown>> {
-  const raw = readFileSync(join(root, ".graphhopper", "decisions.jsonl"), "utf-8");
-  return raw
-    .trim()
-    .split("\n")
-    .filter(Boolean)
-    .map((l) => JSON.parse(l) as Record<string, unknown>);
+  try {
+    const raw = readFileSync(join(root, ".graphhopper", "decisions.jsonl"), "utf-8");
+    return raw
+      .split("\n")
+      .filter((l) => l.trim())
+      .map((l) => JSON.parse(l) as Record<string, unknown>);
+  } catch {
+    return [];
+  }
 }
 
 /** fake ctx。hook のコールバックを捕まえて、テストから直接叩けるようにする。
@@ -145,6 +147,22 @@ const patchFetch = (route: "light" | "direct" | "goal" = "light", confidence = 0
   };
 };
 
+/** d1 呼び出しを数える fetch（describe をまたいで使う） */
+const spyFetchForTest = () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls += 1;
+    return { ok: true, json: async () => ({ answers: {} }) } as unknown as Response;
+  }) as unknown as typeof fetch;
+  return {
+    calls: () => calls,
+    restore: () => {
+      globalThis.fetch = original;
+    },
+  };
+};
+
 const withKey = async <T>(fn: () => Promise<T>): Promise<T> => {
   const saved = process.env.LIQUID_API_KEY;
   process.env.LIQUID_API_KEY = "liquid_test";
@@ -184,95 +202,67 @@ const runPromptHook = async (
   });
 };
 
-describe("plugin hook: 入口d1判定の prompt hook", () => {
-  test("通常の入力では decide 行が残る", async () => {
+describe("plugin hook: 入口判定は走らない（2026-12-03 廃止）", () => {
+  /* d1 呼び出しを数える fetch はファイル冒頭の spyFetchForTest を共有する */
+  const spyFetch = spyFetchForTest;
+  test("通常の入力では d1 を呼ばず、decisions.jsonl に decide/skip/nudge 行を残さない", async () => {
     const root = tmpRoot();
-    const restore = patchFetch();
+    const spy = spyFetch();
     try {
       await withKey(async () => {
-        const { ctx, hooks } = fakeCtx();
+        const { ctx, hooks, synthetic } = fakeCtx();
         await runPromptHook(root, ctx, hooks, {
           sessionID: "s-main",
           text: "複数ファイルを変更する重い依頼",
         });
-        /* 記録は非同期（decideEntry の promise 解決を待つ） */
         await new Promise((r) => setTimeout(r, 50));
-        const rows = readRows(root);
-        expect(rows.some((r) => r.kind === "decide")).toBe(true);
-        expect(rows.find((r) => r.kind === "decide")).toMatchObject({
-          rawChoice: "light",
-          sessionID: "s-main",
-        });
+        expect(spy.calls()).toBe(0);
+        expect(synthetic).toHaveLength(0);
+        expect(readRows(root)).toHaveLength(0);
       });
     } finally {
-      restore();
+      spy.restore();
     }
   });
 
-  test("内部prompt（metadata付き）は decide しない（skip 行のみ）", async () => {
+  test("内部 prompt・子セッション・active goal・キー無しでも判定しない", async () => {
     const root = tmpRoot();
-    const restore = patchFetch();
+    const spy = spyFetch();
     try {
       await withKey(async () => {
-        const { ctx, hooks } = fakeCtx();
-        await runPromptHook(root, ctx, hooks, {
+        const internal = fakeCtx();
+        await runPromptHook(root, internal.ctx, internal.hooks, {
           sessionID: "s-main",
           text: "[graphhopper-continuation] 続き",
           metadata: { graphhopper_internal: true },
         });
-        await new Promise((r) => setTimeout(r, 50));
-        const rows = readRows(root);
-        expect(rows.some((r) => r.kind === "decide")).toBe(false);
-        expect(rows[0]).toMatchObject({ kind: "decide-skip", result: "internal" });
-      });
-    } finally {
-      restore();
-    }
-  });
-
-  test("子セッション（parentID あり）は decide しない", async () => {
-    const root = tmpRoot();
-    const restore = patchFetch();
-    try {
-      await withKey(async () => {
-        const { ctx, hooks } = fakeCtx({ parentID: "s-parent" });
-        await runPromptHook(root, ctx, hooks, {
+        const child = fakeCtx({ parentID: "s-parent" });
+        await runPromptHook(root, child.ctx, child.hooks, {
           sessionID: "s-child",
           text: "subagent の依頼",
         });
-        await new Promise((r) => setTimeout(r, 50));
-        const rows = readRows(root);
-        expect(rows.some((r) => r.kind === "decide")).toBe(false);
-        expect(rows[0]).toMatchObject({ kind: "decide-skip", result: "child_session" });
-      });
-    } finally {
-      restore();
-    }
-  });
-
-  test("子セッションか確認できない（取得失敗）ときは decide しない（child_unknown）", async () => {
-    const root = tmpRoot();
-    const restore = patchFetch();
-    try {
-      await withKey(async () => {
-        const { ctx, hooks } = fakeCtx({ get: "throws" });
-        await runPromptHook(root, ctx, hooks, {
-          sessionID: "s-main",
-          text: "複数ファイルを変更する重い依頼",
+        startGoal(root, "goal 中のテスト", "s-main2");
+        const active = fakeCtx();
+        await runPromptHook(root, active.ctx, active.hooks, {
+          sessionID: "s-main2",
+          text: "goal 中の依頼",
         });
-        await new Promise((r) => setTimeout(r, 50));
-        const rows = readRows(root);
-        expect(rows.some((r) => r.kind === "decide")).toBe(false);
-        expect(rows[0]).toMatchObject({ kind: "decide-skip", result: "child_unknown" });
       });
+      await withoutKey(async () => {
+        const { ctx, hooks } = fakeCtx();
+        await runPromptHook(root, ctx, hooks, { sessionID: "s-main3", text: "依頼" });
+      });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(spy.calls()).toBe(0);
+      expect(readRows(root)).toHaveLength(0);
     } finally {
-      restore();
+      spy.restore();
     }
   });
 
-  test("子セッションかの確認が時間切れでも decide も handoff 案内もしない", async () => {
+  test("子セッションかの確認が時間切れでも判定せず、handoff 案内もしない", async () => {
     const root = tmpRoot();
-    const restore = patchFetch();
+    const spy = spyFetch();
     try {
       await withKey(async () => {
         const { ctx, hooks, synthetic } = fakeCtx({ get: "hangs" });
@@ -285,63 +275,20 @@ describe("plugin hook: 入口d1判定の prompt hook", () => {
         await promptHook({ sessionID: "s-new", prompt: { text: "続きをやる" } });
         /* 待ちは 400ms（design g-mwkgfssi 判断4）。hook 予算 1500ms まで待たない */
         expect(Date.now() - startedAt).toBeLessThan(600);
-        const rows = readRows(root);
-        expect(rows.some((r) => r.kind === "decide")).toBe(false);
-        expect(rows[0]).toMatchObject({ kind: "decide-skip", result: "child_unknown" });
+        expect(spy.calls()).toBe(0);
+        expect(readRows(root)).toHaveLength(0);
         expect(synthetic).toHaveLength(0);
       });
     } finally {
-      restore();
-    }
-  });
-
-  test("active goal 中は decide しない", async () => {
-    const root = tmpRoot();
-    const restore = patchFetch();
-    try {
-      await withKey(async () => {
-        startGoal(root, "goal 中のテスト", "s-main");
-        const { ctx, hooks } = fakeCtx();
-        await runPromptHook(root, ctx, hooks, {
-          sessionID: "s-main",
-          text: "goal 中の依頼",
-        });
-        await new Promise((r) => setTimeout(r, 50));
-        const rows = readRows(root);
-        expect(rows.some((r) => r.kind === "decide")).toBe(false);
-        expect(rows[0]).toMatchObject({ kind: "decide-skip", result: "active_goal" });
-      });
-    } finally {
-      restore();
-    }
-  });
-
-  test("APIキー無しの環境では decide 行を残さない", async () => {
-    const root = tmpRoot();
-    const restore = patchFetch();
-    try {
-      await withoutKey(async () => {
-        const { ctx, hooks } = fakeCtx();
-        await runPromptHook(root, ctx, hooks, {
-          sessionID: "s-main",
-          text: "依頼",
-        });
-        await new Promise((r) => setTimeout(r, 50));
-        const rows = readRows(root);
-        expect(rows.some((r) => r.kind === "decide")).toBe(false);
-        expect(rows[0]).toMatchObject({ kind: "decide-skip", result: "no_api_key" });
-      });
-    } finally {
-      restore();
+      spy.restore();
     }
   });
 });
 
-describe("plugin hook: 入口判定は裏で記録するだけ・system は固定・phase案内は entry（g-mwn9al7r）", () => {
-
-  test("判定結果は synthetic で積まず、decisions.jsonl に delivered:false で残る", async () => {
+describe("plugin hook: 判定をやめた後の system（g-mwn9al7r）", () => {
+  test("通常の入力では synthetic も decisions 行も積まず、system は固定", async () => {
     const root = tmpRoot();
-    const restore = patchFetch();
+    const spy = spyFetchForTest();
     try {
       await withKey(async () => {
         const { ctx, hooks, synthetic } = fakeCtx();
@@ -354,104 +301,24 @@ describe("plugin hook: 入口判定は裏で記録するだけ・system は固�
           sessionID: "s-main",
           prompt: { text: "複数ファイルを変更する重い依頼" },
         });
+        await new Promise((r) => setTimeout(r, 50));
 
-        /* 案内はやめたので、会話には何も積まない */
+        /* 判定は走らず、会話にも decisions にも何も積まない */
+        expect(spy.calls()).toBe(0);
         expect(synthetic).toHaveLength(0);
+        expect(readRows(root)).toHaveLength(0);
 
-        /* 裏の判定が終わるのを待って、記録だけ確認する */
-        const waitRows = async (): Promise<Array<Record<string, unknown>>> => {
-          /* 遅い CI でも取りこぼさないよう 2 秒まで待つ（条件が満たされれば即抜ける） */
-          for (let i = 0; i < 200; i += 1) {
-            try {
-              const rows = readRows(root);
-              if (rows.some((r) => r.kind === "decide")) return rows;
-            } catch {
-              /* まだ書かれていない */
-            }
-            await Bun.sleep(10);
-          }
-          return [];
-        };
-        const row = (await waitRows()).find((r) => r.kind === "decide");
-        expect(row?.delivered).toBe(false);
-
-        /* system は固定文 1 つだけで、入口判定の語も入らない */
+        /* system は固定文 1 つだけで、入口判定の自動実行を案内しない */
         const system: Array<{ type: string; text?: string }> = [];
         await contextHook({ sessionID: "s-main", system });
         expect(system).toHaveLength(1);
         const injected = system.map((x) => x.text ?? "").join("\n");
-        expect(injected).not.toContain("## graphhopper 入口判定");
         expect(injected).toContain("graphhopper（常駐）");
+        expect(injected).toContain("入口の route 判定は自動では走らない");
         expect(injected).toContain("<context key=\"graphhopper-phase\">");
       });
     } finally {
-      restore();
-    }
-  });
-
-  test("direct でも synthetic を積まない", async () => {
-    const root = tmpRoot();
-    const restore = patchFetch("direct");
-    try {
-      await withKey(async () => {
-        const { ctx, hooks, synthetic } = fakeCtx();
-        await registerHooks({ ctx: ctx as never, root });
-        const promptHook = hooks.get("prompt")?.[0];
-        if (!promptHook) throw new Error("hook が登録されていない");
-        await promptHook({ sessionID: "s-main", prompt: { text: "こんにちは" } });
-        expect(synthetic).toHaveLength(0);
-      });
-    } finally {
-      restore();
-    }
-  });
-
-  test("強い goal 判定（0.7 以上）は synthetic で 1 行積み、nudge 行を decision_id 付きで残す", async () => {
-    const root = tmpRoot();
-    const restore = patchFetch("goal", 0.9);
-    try {
-      await withKey(async () => {
-        const { ctx, hooks, synthetic } = fakeCtx();
-        await registerHooks({ ctx: ctx as never, root });
-        const promptHook = hooks.get("prompt")?.[0];
-        if (!promptHook) throw new Error("hook が登録されていない");
-        await promptHook({
-          sessionID: "s-main",
-          prompt: { text: "複数ファイルを変更する重い依頼" },
-        });
-        expect(synthetic).toHaveLength(1);
-        expect(synthetic[0]?.text).toContain("入口判定: goal 向き");
-        expect(synthetic[0]?.resume).toBe(false);
-
-        /* decide 行は従来どおり delivered:false で、nudge 行だけが届いた記録 */
-        const rows = readRows(root);
-        const decide = rows.find((r) => r.kind === "decide");
-        const nudge = rows.find((r) => r.kind === "nudge");
-        expect(decide?.delivered).toBe(false);
-        expect(nudge).toMatchObject({ delivered: true, decision_id: decide?.id });
-      });
-    } finally {
-      restore();
-    }
-  });
-
-  test("弱い goal 判定（0.7 未満）は synthetic も nudge 行も積まない", async () => {
-    const root = tmpRoot();
-    const restore = patchFetch("goal", 0.5);
-    try {
-      await withKey(async () => {
-        const { ctx, hooks, synthetic } = fakeCtx();
-        await registerHooks({ ctx: ctx as never, root });
-        const promptHook = hooks.get("prompt")?.[0];
-        if (!promptHook) throw new Error("hook が登録されていない");
-        await promptHook({ sessionID: "s-main", prompt: { text: "重い依頼" } });
-        expect(synthetic).toHaveLength(0);
-        const rows = readRows(root);
-        expect(rows.some((r) => r.kind === "nudge")).toBe(false);
-        expect(rows.find((r) => r.kind === "decide")?.delivered).toBe(false);
-      });
-    } finally {
-      restore();
+      spy.restore();
     }
   });
 
@@ -839,7 +706,7 @@ describe("plugin hook: tool 実行後の phase案内の同期（design g-mwj6481
 describe("plugin hook: handoff メモの案内（design g-mwj6481n 判断5）", () => {
   const HANDOFF_HEADER = "## graphhopper handoff メモ";
 
-  test("入口判定を回さない入力（goal 進行中・キー無し）でも、新セッションに1回だけ積む", async () => {
+  test("goal 進行中・キー無しでも、新セッションに handoff 案内を1回だけ積む", async () => {
     const root = tmpRoot();
     await withoutKey(async () => {
       const { ctx, hooks, synthetic } = fakeCtx();

@@ -11,10 +11,9 @@
  * 用途別の関数（decideRoute）を載せる。新しい利用場所を足す時は
  * callDecisionを再利用し、HTTP部分をコピーしないこと。
  *
- * プロバイダ切替は入口判定（decideRoute）だけに適用する。compact は d1 固定
- * （既定が無言で変わるのを避ける）。
- * 入口判定は primary とは別プロバイダへ shadow 呼び出しを投げ、較正ログに並べて残す
- * （shadow は route 判定・state に一切影響しない）。
+ * プロバイダ切替は decideRoute だけに適用する（現在の呼び出し元は手動。compact は d1 固定）。
+ * decideRoute を root 付きで呼ぶと primary とは別プロバイダへ shadow を投げ、較正ログに並べて残す
+ * （shadow は route 判定・state に一切影響しない。hook からの自動実行は 2026-12-03 に廃止）。
  *
  * 失敗は呼び出し側が極性を決める（routeはfull）。
  * 本モジュールはstateを書かない。
