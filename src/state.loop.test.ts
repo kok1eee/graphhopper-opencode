@@ -1493,6 +1493,11 @@ describe("評価機能（state層）", () => {
     const sb = buildScoreboard(root);
     expect(sb.models).toContainEqual({ model: "m/a", role: "verifier", verdicts: 2, clean: 1, drift: 1, mixed: 0 });
     expect(sb.goals.length).toBe(1);
+    /* eval 列は history の eval_run を数える（pass/fail 両方） */
+    const gid = readState(root).goal_id!;
+    recordEvent(root, { type: "eval_run", goal: gid, ok: true, fail_streak: 0 });
+    recordEvent(root, { type: "eval_run", goal: gid, ok: false, fail_streak: 1 });
+    expect(buildScoreboard(root).goals[0]).toMatchObject({ evalPass: 1, evalFail: 1 });
   });
 });
 

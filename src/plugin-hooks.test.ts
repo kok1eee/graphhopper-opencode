@@ -575,6 +575,32 @@ describe("plugin hook: 進捗の証拠は diff と eval の合否だけ（g-mwoi
     }
   });
 
+  test("idle eval は pass でも fail でも eval_run を history に残す（scoreboard の eval 列の材料）", async () => {
+    /* 記録が消えると health の scoreboard で eval 列が 0 のままになる。
+     * 実装（hooks.ts の eval ブロック）から recordEvent を外すとこのテストが落ちる */
+    const cases = [
+      { cmd: "true", ok: true },
+      { cmd: "false", ok: false },
+    ] as const;
+    for (const c of cases) {
+      const { root, restore, setup } = await gitRepo({ max_eval_fails: 6 });
+      try {
+        await setup();
+        setEvalCmd(root, c.cmd);
+        const messages: unknown[] = [];
+        const { ctx, hooks } = fakeCtx({ messages });
+        await registerHooks({ ctx: ctx as never, root });
+        await runIdle(hooks, "s-main");
+        const gid = readState(root).goal_id!;
+        const runs = readHistory(root).filter((h) => h.type === "eval_run");
+        expect(runs.length).toBe(1);
+        expect(runs[0]).toMatchObject({ goal: gid, ok: c.ok });
+      } finally {
+        restore();
+      }
+    }
+  });
+
   test("未追跡の新規ファイルを作れば進捗になり、止まらない", async () => {
     const { root, restore, setup } = await gitRepo();
     try {
