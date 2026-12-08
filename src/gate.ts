@@ -39,12 +39,12 @@ const DESIGNING_ACTION =
 export const PHASE_ACTION: Record<state.Phase, string> = {
   designing: DESIGNING_ACTION,
   implementing:
-    "決定記録の「決めたこと」を実装する。長い作業のときは graphhopper_todo(add) で残り作業を置ける（任意）。置いた分は polish の前に done か cancel で閉じる（未完了が残ると polish へ進めない）。goal中のsource編集は graphhopper_edit（hash検証付き）を使え、素のedit/writeはフォールバック。まず graphhopper_set_eval(cmd) で合否を機械判定できるコマンド（テスト/lint/typecheck）を1度設定せよ。設定後はターン終了ごとに自動実行され、passならpolishへ自動遷移、failならfail_streakが機械カウントされ、stuck通知が来たら graphhopper_invoke(agent: 'graphhopper-oracle') に相談する。eval_cmdが無い（機械判定できない）場合のみ graphhopper_attempt(ok, note) の自己申告にフォールバックする。外部公式doc裏付けが必要なら graphhopper_invoke(agent: 'graphhopper-librarian') を使える。" +
+    "決定記録の「決めたこと」を実装する。長い作業のときは graphhopper_todo(add) で残り作業を置ける（任意）。置いた分は polish の前に done か cancel で閉じる（未完了が残ると polish へ進めない）。goal中のsource編集は graphhopper_edit（hash検証付き）を使え、素のedit/writeはフォールバック。まず graphhopper_set_eval(cmd) で合否を機械判定できるコマンド（テスト/lint/typecheck）を1度設定せよ。設定後はターン終了ごとに自動実行され、passならpolishへ自動遷移、failならfail_streakが機械カウントされ、stuck通知が来たら graphhopper_invoke(agent: 'graphhopper-oracle') に相談する。eval_cmd が無いと fail_streak が数えられず詰まりを検知できないので、必ず設定する。外部公式doc裏付けが必要なら graphhopper_invoke(agent: 'graphhopper-librarian') を使える。" +
     "仕上げ前の 2 点: 変えた挙動ごとに「壊したら落ちる」テストを 1 つ足す（今のテストが通るだけでは不十分）。同じ問題が他の呼び出し元に残っていないか 1 回確認する（兄弟の取りこぼしは drift の 2 位）。" +
     "eval が赤いときは skills/graphhopper/refs/debugging.md の順（再現→局所化→縮小→根本原因→再発防止→検証）で直し、次の機能に進まない。1 タスクは ~100 行まで。範囲外の改善は直さず報告する。" +
     ASK_VIA_QUESTION,
   polish:
-    "Code Mode のレシピを実行する: skills/graphhopper/refs/verifier.md の recipe: start → recipe: tail を上から順に execute に貼る（advisorは1バッチ、polishは start→simplify適用→tail の2バッチ）。simplify は route=polish のときだけ（router_check の simplify）。適用はメインが Read と edit で行い、critical は挙動不変・局所のみ自動、high は人間確認、medium/note は報告のみ。順序は diag → diff_stash → verify（graphhopper_verify が指紋3つを照合する）。第三者チェック（verifier）は省略不可、level/target の集約と記録は verify({record:true})（共通処理 src/verdict-record.ts）が機械で行う。" + ASK_VIA_QUESTION,
+    "Code Mode のレシピを実行する: skills/graphhopper/refs/verifier.md の recipe: start → recipe: tail を上から順に execute に貼る（小diffは1バッチ、大diffは start→simplify適用→tail の2バッチ）。simplify は route=polish のときだけ（verify の start が返す simplify）。適用はメインが Read と edit で行い、critical は挙動不変・局所のみ自動、high は人間確認、medium/note は報告のみ。diag と diff_stash は verify が内部で用意する（指紋3つを照合する）。第三者チェック（verifier）は省略不可、level/target の集約と記録は verify（共通処理 src/verdict-record.ts）が機械で行う。" + ASK_VIA_QUESTION,
   done: "完了済み。graphhopper_goal(action: 'complete') を確認",
 };
 
@@ -55,7 +55,7 @@ export const PHASE_ACTION: Record<state.Phase, string> = {
 export const PHASE_ACTION_SHORT: Record<state.Phase, string> = {
   designing: "ユーザーに質問して合意を取り、決定記録を書いてimplementingへ",
   implementing: "決定記録の「決めたこと」を実装し、eval_cmdを設定。足した進捗タスクの完了はgraphhopper_todoで申告",
-  polish: "router_checkのrouteに従いsimplify/verifierを実行",
+  polish: "verify の start が返す route に従い simplify/verifier を実行",
   done: "goalをcompleteする",
 };
 

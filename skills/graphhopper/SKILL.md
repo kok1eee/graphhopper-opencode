@@ -30,7 +30,7 @@ designing は**ユーザーとの質問と合意**の段階で、設計ドキュ
   書き換わるのは hard だけで（easy・normal・判定なしの goal に hard と出たとき）、下がる・同じ・判定できないは何も変えない。
 - 下限は hard 0.7（implementing の判定）。判定できない・下限未満は「判定なし」で、元の難易度のまま。
   `.graphhopper/decisions.jsonl` の `kind: "difficulty"` 行で分かる。
-- 難易度が効く先は cascade の昇格（hard）。verify の角度の枠は easy が 1 だが、goal start で判定しない今は easy にならないので、実質は `router_check` の route で 2 か 4。
+- 難易度が効く先は cascade の昇格（hard）。verify の角度の枠は easy が 1 だが、goal start で判定しない今は easy にならないので、実質は `verify` の start が測る route で 2 か 4。
   advisor を呼ぶかは難易度で縛らない（メインとユーザーの裁量）。
 
 phase 案内（次のアクションの全文）は system ではなく**会話の中**に届く。
@@ -81,7 +81,7 @@ agent→モデル束縛はセッション開始時に凍結されるため、(1)
 新規セッションで始める（resume・再起動では直らない）(2)最初の子でDB上のモデルを
 確認してから本流しする。(2)で割当と違うモデルが動いたら、そのセッションでは
 `graphhopper_invoke` を使う（毎回configを読み直す）。枠切れ時のみ `task()`＋親継承を許す
-（親がOAuthなら$0。結果のmodelは verify({record:true}) 等に明示し、復旧したら invoke に戻す）。
+（親がOAuthなら$0。結果のmodelは verify 等に明示し、復旧したら invoke に戻す）。
 `graphhopper_invoke` の `model` は config の `model_allow` / `model_deny` で
 機械的に検査される。deny 一致は拒否して止まる（フォールバックしない）。高額モデル
 （Go の Kimi/GPT 等、月枠が小さいもの）は deny に入れる。
@@ -95,7 +95,7 @@ cascade の切替先（baseline/escalate/quality 等）も deny で拒否され�
 `.graphhopper/config.example.json` を源に catalog と cascade 設定を検査する。
 ローカルでは global catalog（`~/.config/opencode/agents`）も存在すれば検査する（`[global]` ラベル）。
 **ルール文書の usability**（`AGENTS.md` / `skills/**.md` / `src/agents.ts` を変えた goal）:
-- 確認: 先に `graphhopper_diff_stash` で差分を最新化し、返った path を控える
+- 確認: 先に `graphhopper_verify({mode:"start"})` で差分を退避し、返った `diff` の path を控える
   （goal id は `graphhopper_status` の `(<goal id>)`）。次に
   `graphhopper_invoke(agent: "graphhopper-usability", prompt: ...)` を呼び、prompt に
   「変更した文書のパス」「diff の path」「意図ログ `.graphhopper/plans/<goal>.intent.md`
@@ -103,7 +103,7 @@ cascade の切替先（baseline/escalate/quality 等）も deny で拒否され�
 - 記録: `graphhopper_usability_set(level: clean|drift|skipped, reason)`
 - 順序: usability は `recipe: tail` の**前**に済ませる（指摘で文書を直すと差分が変わり、
   diff ゲートの再検証が要るため）。`tail` は最終版で1回だけ回す
-- drift は直して `graphhopper_diff_stash` から再実行 / skipped は理由必須
+- drift は直して `graphhopper_verify({mode:"start"})` から再実行 / skipped は理由必須
   （例: 文言・typo のみで挙動や手順が変わらない）
 - 記録なし・drift・レビュー後の変更は `complete` が止まる。迂回は
   `graphhopper_goal(action: "complete", force: true)`
@@ -120,11 +120,11 @@ verifier clean の後に差分を変えると `complete` は止まる（検証�
 
 ## フェーズ
 
-`route=polish` / `route=advisor` は `graphhopper_router_check` が diff の大きさで決める**検証の重さの名前**
+`route=polish` / `route=advisor` は `graphhopper_verify`（start/auto）が diff の大きさで決める**検証の重さの名前**
 （polish=大きい diff / advisor=小さい diff）。`graphhopper-advisor`（相談役の agent）とは別物。
 
 ```
-designing → implementing → router_check → polish ─┬─ route=polish:  simplify → verifier（角度 1+4）
+designing → implementing → polish（verify start で route 測定） ─┬─ route=polish:  simplify → verifier（角度 1+4）
                                                    └─ route=advisor: (simplify skip) → verifier（角度 1+2）
                  ↑______________________________________|
                      drift target=implementing の巻き戻し
@@ -135,8 +135,8 @@ designing → implementing → router_check → polish ─┬─ route=polish:  
 
 自動判定は行わない（2026-12-03 に廃止）。goal を立てるかはメインが決める（複数ファイル・設計判断にまたがるなら goal）。
 
-- 手動で判定が欲しいときだけ `graphhopper_decide(request)`（結果は `decisions.jsonl` に記録される）
-- 自動の入口判定・nudge・shadow は走らないので、通常のメッセージで d1 は呼ばれない
+- `graphhopper_decide` は登録解除した（第4段）。呼ばずに、迷ったら `graphhopper_invoke(graphhopper-advisor)` で第二意見を取る
+- 自動の入口判定・nudge・shadow は走らない（2026-12-03 に廃止）
 - goal start の難易度は判定しない（implementing の判定し直しだけ。上の「難易度がどこで決まるか」）
 
 ### designing
@@ -204,11 +204,11 @@ designing は**質問して合意を取る段階**。自動継続は止まる（
 **Code Mode のレシピを実行する**（`execute` の中で `tools.*` を await する）。手順は散文で
 追わず、[refs/verifier.md](refs/verifier.md) の `recipe: start` と `recipe: tail` を上から順に貼る。
 
-- route=advisor（小diff）: `start` ＋ `tail` を連結して**1バッチ**
+- 常に `start` ＋ `tail` を連結して貼る（route は start を実行して初めて分かる）。小diff（route=advisor）はそのまま1バッチ、大diff（route=polish）は start が `stop: "simplify"` で止まる
 - route=polish（大diff）: `start` を実行（simplify の提案が返る）→ 提案を適用 → `tail` を実行（2バッチ）
-- simplify は route=polish のときだけの条件分岐 node（`router_check` の `simplify` が真）。
+- simplify は route=polish のときだけの条件分岐 node（`verify({mode:"start"})` の `simplify` が真）。
   agent は提案のみ、適用はメインが Read と edit で行う（interface・signature・新規依存は high 扱いで人間確認）
-- **第三者チェック（verifier）は省略できない**。`verify({record:true})` は結果が空だと記録を拒否する（互換の `verifier_set` も同じ）
+- **第三者チェック（verifier）は省略できない**。`verify` は結果が空だと記録を拒否する
 - ルール文書（`AGENTS.md` / `skills/**.md` / `src/agents.ts`）を変えた goal は、`tail` の前に
   usability を済ませる（指摘で文書を直すと差分が変わり、diff ゲートの再検証が要るため）
 
@@ -287,7 +287,7 @@ compaction時はd1 keep-listが自動注入される（要約落ち防止の制�
   verifier の system prompt（agent md）が goal 中に変わった」ことを検知するゲート。
   凍結ファイルの欠落・不一致（改ざん）も同じゲートで扱う
 - verifier の出力 json には任意で `severity`（`{must_fix,should_fix,nit,pre_existing}`）を付ける
-  （`verify` は verifier が申告した `severity` をそのまま記録する。互換の `graphhopper_verifier_set` では角度ごとの引数）。**重要度の目安**で
+  （`verify` は verifier が申告した `severity` をそのまま記録する。記録は verify が行い、角度ごとに申告される）。**重要度の目安**で
   drift/clean の判定は変えない。数えられないときは省略し、`0` と書かない（未申告と 0 件は別物。
   status の `verifier_severity` 行で `（behavior: 未申告）` のように出る）
 
@@ -335,7 +335,7 @@ main 中（designing/確認/polish）に呼ぶと main で動く点に注意。
 - ガード（`loop_max_rounds` 50 / `loop_max_stalls` 3 / `loop_wait_limit_ms` 30分 / `loop_restart_pause`）に
   達したら `stopLoopByPause` で pause し、`guard_pause` を history に記録する。resume で `rounds`・`stalls`・
   `progress_key` は数え直す（`loop_stop_count` の恒久予算は維持）。下の `stuck_key` だけは例外で残る。
-- 差し戻しの上限（`verify_drift_max`・既定 3。0 以下で無効）: `verify({record:true})`（互換: `verifier_set`）が drift を記録するたびに数え、
+- 差し戻しの上限（`verify_drift_max`・既定 3。0 以下で無効）: `verify` が drift を記録するたびに数え、
   上限で goal を pause する（history の `verify_cap`）。`paused: true` と角度ごとの回数（再開前の分も含む
   累計なので、上限判定に使う回数とは合計が一致しないことがある）が返るので、止まってユーザーに聞く。
   続けるなら `goal(resume)`（数え直し）。そのあと巻き戻し先が implementing の drift なら

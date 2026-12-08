@@ -63,10 +63,8 @@ const CLEAN_VERIFY = {
 
 function baseImpl(overrides: Record<string, (args: Record<string, unknown>) => unknown> = {}) {
   return {
-    graphhopper_router_check: () => ({ escalated: false, simplify: false, route: "advisor", lenses: ["general"] }),
-    graphhopper_diag: () => ({ status: "passed", path: "diag.txt", tail: "" }),
-    graphhopper_diff_stash: () => ({ path: "diff.txt", lines: 10, baseline: "rev" }),
-    graphhopper_verify: () => CLEAN_VERIFY,
+    graphhopper_verify: (a: Record<string, unknown>) =>
+      a["mode"] === "start" ? { stop: "start", route: "advisor", simplify: false, diff: "diff.txt" } : CLEAN_VERIFY,
     graphhopper_phase: () => ({ content: "phase -> done" }),
     graphhopper_goal: () => ({ content: "completed" }),
     graphhopper_invoke: () => "proposal: 3 findings",
@@ -77,15 +75,18 @@ function baseImpl(overrides: Record<string, (args: Record<string, unknown>) => u
 describe("refs/verifier.md のレシピ（Code Mode）", () => {
   test("レシピの呼び出し順が固定されている（文書の腐り検知）", () => {
     const start = recipe("start");
-    expect(start).toContain("tools.graphhopper_router_check");
-    expect(start).toContain("tools.graphhopper_diff_stash");
+    expect(start).toContain('tools.graphhopper_verify({ mode: "start" })');
     expect(start).toContain("tools.graphhopper_invoke");
+    // 第3段: 個別ツールはレシピから呼ばない
+    for (const gone of ["router_check", "diff_stash", "graphhopper_diag", "verifier_set"]) {
+      expect(recipe("start") + recipe("tail")).not.toContain(`tools.graphhopper_${gone.replace("graphhopper_", "")}`);
+    }
     const tail = recipe("tail");
     for (const t of ["graphhopper_phase", "graphhopper_verify", "graphhopper_goal"]) {
       expect(tail).toContain(`tools.${t}`);
     }
     // 記録は verify に畳んだ（第2段）。レシピから verifier_set を呼ばない
-    expect(tail).toContain("record: true");
+    expect(tail).toContain('mode: "finish"');
     expect(tail).toContain('stop: "record"');
     expect(tail).not.toContain("tools.graphhopper_verifier_set");
     // task() 前提の手順が polish 経路に残っていない
@@ -93,7 +94,7 @@ describe("refs/verifier.md のレシピ（Code Mode）", () => {
     expect(start + tail).not.toContain("subagent_type");
   });
 
-  test("advisor clean: 1バッチで verify(record:true)→complete まで進む", async () => {
+  test("advisor clean: 1バッチで verify(start)→verify(finish)→complete まで進む", async () => {
     const { tools, calls } = recorder(baseImpl());
     const out = (await runRecipe(recipe("start") + "\n" + recipe("tail"), tools)) as {
       stop: string;
@@ -101,14 +102,14 @@ describe("refs/verifier.md のレシピ（Code Mode）", () => {
     };
     expect(out.stop).toBe("clean");
     expect(calls.map((c) => c.name)).toEqual([
-      "graphhopper_router_check",
+      "graphhopper_verify",
       "graphhopper_phase",
       "graphhopper_verify",
       "graphhopper_goal",
     ]);
-    // 記録は verify の中で済む（別ツールを挟まない）
-    const verifyArgs = calls.find((c) => c.name === "graphhopper_verify")!.args;
-    expect(verifyArgs["record"]).toBe(true);
+    // 記録は finish の中で済む（別ツールを挟まない）
+    const modes = calls.filter((c) => c.name === "graphhopper_verify").map((c) => c.args["mode"]);
+    expect(modes).toEqual(["start", "finish"]);
     expect(
       calls.filter((c) => c.name === "graphhopper_phase").map((c) => c.args["phase"]),
     ).toEqual(["polish"]);
@@ -224,13 +225,7 @@ describe("refs/verifier.md のレシピ（Code Mode）", () => {
   test("polish 1バッチ目: simplify の提案を返して止まる", async () => {
     const { tools, calls } = recorder(
       baseImpl({
-        graphhopper_router_check: () => ({
-          escalated: false,
-          simplify: true,
-          route: "polish",
-          lenses: ["requirement", "behavior", "progress"],
-          next: "polish レシピ",
-        }),
+        graphhopper_verify: () => ({ stop: "simplify", simplify: true, route: "polish", diff: "diff.txt" }),
       }),
     );
     const out = (await runRecipe(recipe("start"), tools)) as {
@@ -241,13 +236,9 @@ describe("refs/verifier.md のレシピ（Code Mode）", () => {
     expect(out.stop).toBe("simplify");
     expect(out.diff).toBe("diff.txt");
     expect(out.proposal).toContain("proposal");
-    expect(calls.map((c) => c.name)).toEqual([
-      "graphhopper_router_check",
-      "graphhopper_diff_stash",
-      "graphhopper_invoke",
-    ]);
+    expect(calls.map((c) => c.name)).toEqual(["graphhopper_verify", "graphhopper_invoke"]);
     // simplify へ渡す prompt は diff の path を使う（inline 展開しない）
-    expect(String(calls[2]!.args["prompt"])).toContain("diff.txt");
+    expect(String(calls[1]!.args["prompt"])).toContain("diff.txt");
     expect(calls.some((c) => c.name === "graphhopper_phase")).toBe(false);
   });
 

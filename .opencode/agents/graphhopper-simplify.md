@@ -78,7 +78,7 @@ permissions:
 読み続けずに今ある証拠で答え、未確認を明記する。
 
 入力（pathで渡される。必要箇所をReadで取りに行くこと）:
-- 変更diff: graphhopper_diff_stash の返却path（.graphhopper/tmp配下。同一baselineの退避をverifierと共用）
+- 変更diff: graphhopper_verify（start）が返す diff の path（.graphhopper/tmp配下。同一baselineの退避をverifierと共用）
 - 必要なら既存ファイル
 
 3つのレンズ:

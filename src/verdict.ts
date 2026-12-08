@@ -13,7 +13,7 @@ import type {
   VerifierSeverityEntry,
 } from "./state";
 
-/** verifier fan-out の1レンズ分の結果（verify({record:true}) / verifier_set の results 要素）。
+/** verifier fan-out の1レンズ分の結果（verify / 旧 verifier_set の results 要素）。
  * model は per-lens上書き（deep時の上位モデル等）。省略時はトップレベルmodel→config既定。
  * 申告値であり実在は検証しない（既知のトレードオフ） */
 export interface VerifierResult {
@@ -72,7 +72,7 @@ export function checkVerifierResults(
   opts?: { plan?: AnglePlan | null; diffHash?: string | null },
 ): string | null {
   if (!Array.isArray(results) || results.length === 0) {
-    return "error: results が空です。graphhopper_verify（record:true）または graphhopper_verifier_set は、verifier（graphhopper_verify）を実際に呼んだ後にしか記録できません（self-graded完了を防ぐための機械的ゲート）。";
+    return "error: results が空です。graphhopper_verify は、verifier（graphhopper_verify）を実際に呼んだ後にしか記録できません（self-graded完了を防ぐための機械的ゲート）。";
   }
   const seen = new Set<string>();
   for (const r of results) {

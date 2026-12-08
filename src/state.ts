@@ -229,7 +229,7 @@ export interface LoopState {
   /** polish フェーズの verifier fan-out 結果。null = 未実行 */
   last_verifier: VerifierVerdict | null;
   /**
-   * implementing での連続失敗数（eval か graphhopper_attempt が機械カウント）。
+   * implementing での連続失敗数（eval が機械カウント）。
    * stuck_threshold に達したら graphhopper-oracle への相談を促す。
    * eval の成功・phase 遷移・resume でリセットされる。eval_cmd 設定中の自己申告 ok では
    * リセットしない（合否は eval が決める。design g-mwoiwjif）。
@@ -239,7 +239,7 @@ export interface LoopState {
    * implementing の合否を機械判定するコマンド（graphhopper本体のeval_cmd相当）。
    * 設定されていれば turn 終了（session.execution.succeeded）ごとに毎回実行し、exit codeで自動的に
    * pass（polishへ遷移）/fail（fail_streakを機械カウント）を判定する。
-   * 未設定なら graphhopper_attempt の自己申告にフォールバックする。
+   * 未設定だと fail_streak は数えられない（自己申告の attempt は登録解除済み）。
    */
   eval_cmd: string | null;
   /**
@@ -2489,7 +2489,7 @@ export async function measureProgressEvidence(
   return untracked ? `${hash}+${untracked}` : hash;
 }
 
-/** diff_stash 時点の指紋を保存する（verify({record:true}) / verifier_set が verdict へ写す） */
+/** diff_stash 時点の指紋を保存する（verify / 旧 verifier_set が verdict へ写す） */
 export function setStashDiffHash(root: string, hash: string | null): void {
   const state = readState(root);
   writeState(root, { ...state, stash_diff_hash: hash });
@@ -2715,7 +2715,7 @@ export async function evalToPolish(
   await recordRouterCheckWithRisk(shell, root, baseline, 0, "advisor");
   return {
     transitioned: false,
-    note: `eval_cmd passed but effective diff_lines=0 since baseline — 実装なしか前goal残骸との相殺のいずれか。実装を進めるか、router_check で手動確認せよ: ${cmd}`,
+    note: `eval_cmd passed but effective diff_lines=0 since baseline — 実装なしか前goal残骸との相殺のいずれか。実装を進めるか、graphhopper_verify({mode:"start"}) で手動確認せよ: ${cmd}`,
   };
 }
 
@@ -3582,7 +3582,7 @@ export function recordAttempt(
   ok: boolean,
   note: string,
   opts?: {
-    /** ツールの自己申告（graphhopper_attempt）か。idle の eval からの呼び出しは false */
+    /** 自己申告（旧ツール。今は登録解除済みで常に false）か。idle の eval からの呼び出しは false */
     selfReported?: boolean;
   },
 ): AttemptResult {

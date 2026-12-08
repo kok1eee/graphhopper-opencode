@@ -19,13 +19,18 @@
 
 ## 第 3 段: 2 モード化（router_check を吸収）
 
-- `verify` の入力を `mode: "start" | "finish"` にする（既定 start）。
-  - start: router_check（route/simplify/angle_slots）→ diag → stash → 角度計画 → 角度実行 → 結果を返す
-    （**記録はしない**。simplify を挟めるようにするため）
-  - finish: results を受け取り、第 2 段の記録関数で記録して next を返す
+- `verify` の入力を `mode: "auto" | "start" | "finish"` にする（既定 auto）。
+  - auto: route を測り、simplify が要る（大diff）なら diff の path を返して止まる（検証しない）。
+    要らなければ diag → stash → 角度計画 → 角度実行 → 記録まで 1 回で行う。
+  - start: route / angle_slots / simplify / diff の path だけ返す（角度は走らせない・記録もしない）。
+  - finish: simplify の要否を見ずに diag → stash → 角度計画 → 角度実行 → 記録。
+  - `record?: boolean` は公開入力から外す（auto / finish は常に記録、start は常に記録しない）。
 - simplify の位置は今と同じ（start の後・finish の前）。ユーザーの好み（verify の後に simplify しない）を維持。
-- `router_check` は登録から外す（内部関数化）。`verifier_set` も finish に吸収して外す。
-- 検証: レシピ 2 本（advisor / polish）の呼び出し順テストを更新。agents を `bun scripts/gen-agents.ts` で再生成。
+- `router_check` は登録から外す（本体は `routeCheckOnce()` に切り出して verify と共有）。`verifier_set` も finish に吸収して外す。
+  どちらも `registerOpsTools` の `legacy: true`（テスト用）でだけ登録する。
+- 検証: レシピ 2 本（小diff / 大diff）の呼び出し順テストを更新。agents を `bun scripts/gen-agents.ts` で再生成。
+- **完了**（2026-12-08、goal `g-mxebasyq`）。`bun test` 869 pass / `tsc` green。レシピは `recipe: start` / `recipe: tail` を常に連結して貼る形（start の `return` が simplify 省略を防ぐ）。
+  次の goal からは再起動が必要（plugin は起動時コード）。
 
 ## 第 4 段: 死んでいるツールの整理
 
@@ -37,6 +42,9 @@
 
 - 先に「呼び出し元が無い」ことを grep で確認してから、登録を外す（実装は残す）。
 - `eval_run` を pass/fail 両方で記録するようにしてから scoreboard を health に吸収する（別件でも可）。
+- **完了**（2026-12-08、goal `g-mxecc90f`）。6 本を `legacy: true`（テスト・切り分け用）だけの登録にし、`health` に `action: "scoreboard"` を足した。
+  `skills/discover` は `docs/archive/skills/discover.md` へ移動（休眠と復帰手順を冒頭に記載）。`bun test` 870 pass / `tsc` green。
+  `eval_run` の pass 記録（scoreboard の eval 列）は**未着手**で、別件として残る。
 
 ## やらないこと
 

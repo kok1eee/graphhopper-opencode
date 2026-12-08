@@ -5,6 +5,8 @@ description: "未知件数の発見系探索（bug hunt/セキュリティ監査
 
 # discover — loop-until-dry 探索
 
+> 休眠（第4段 g-mxecc90f）: `graphhopper_discover_*` は登録解除済み。戻すには `registerOpsTools` の `legacyAdd` を `editor.add` に戻し、このファイルを `skills/discover/SKILL.md` へ移す。
+
 「何件あるか分からない」ものを、尽きるまで（かつ確実に止まるまで）探す。
 
 opencodeにはClaude CodeのWorkflowツール（agent()+parallel()のJSをその場で実行する仕組み）が

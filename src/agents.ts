@@ -6,7 +6,7 @@
  *   verifier(polish) / oracle(stuck escalation) = 上位品質（判断node、常に最高品質を保証）
  *
  * oracleはpolishのdiffサイズ分岐（router gate）とは別軸のタイミング判断:
- * 「詰まった回数」（graphhopper_attemptのfail_streak）がstuck_thresholdに達したら
+ * 「詰まった回数」（eval の fail_streak）がstuck_thresholdに達したら
  * 呼ぶ、というgraph engineeringの分岐点。無条件で毎回上位モデルを呼ぶのではなく、
  * 本当に必要な時（手詰まり）にだけ上位モデルのコストを払う。
  *
@@ -284,7 +284,7 @@ export const GRAPHHOPPER_AGENTS: Record<string, V2AgentDef> = {
       "読み続けずに今ある証拠で答え、未確認を明記する。",
       "",
       "入力（pathで渡される。必要箇所をReadで取りに行くこと）:",
-      "- 変更diff: graphhopper_diff_stash の返却path（.graphhopper/tmp配下。同一baselineの退避をverifierと共用）",
+      "- 変更diff: graphhopper_verify（start）が返す diff の path（.graphhopper/tmp配下。同一baselineの退避をverifierと共用）",
       "- 必要なら既存ファイル",
       "",
       "3つのレンズ:",
@@ -344,7 +344,7 @@ export const GRAPHHOPPER_AGENTS: Record<string, V2AgentDef> = {
 
   "graphhopper-oracle": {
     description:
-      "手詰まり時の相談役。graphhopper_attemptのfail_streakがstuck_thresholdに達した時に呼ぶ。アーキテクチャ判断・複雑なデバッグ・不慣れなパターンについて助言する（モデルは .graphhopper/config.json の agents で設定）",
+      "手詰まり時の相談役。evalのfail_streakがstuck_thresholdに達した時に呼ぶ。アーキテクチャ判断・複雑なデバッグ・不慣れなパターンについて助言する（モデルは .graphhopper/config.json の agents で設定）",
     mode: "all",
     model: { providerID: "claude-oauth", model: "claude-fable-5-2" },
     temperature: 0.2,

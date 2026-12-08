@@ -1,7 +1,6 @@
 /**
- * graphhopper v2 plugin: ops tools (router_check/diff_stash/verifier_set/
- * hash/edit/discover_start/discover_tick/
- * discover_clear/handoff)。
+ * graphhopper v2 plugin: ops tools (diff_stash/verify/usability_set/
+ * hash/edit/handoff/invoke。休眠の discover_* / scoreboard は legacy 登録のみ)。
  * v1 src/index.ts の同名 tool execute 本体を v2 形に移植。
  * handoff の候補列挙は known-sessions sidecar を使う (H2。session.list は v2 plugin API に無い)。
  */
@@ -75,8 +74,13 @@ function sess(gh: Gh, context: Ctx): string {
 export function registerOpsTools(
   editor: { add(tool: Record<string, unknown>): void },
   gh: Gh,
+  /** legacy: 旧ツール（router_check / verifier_set / discover_* / scoreboard）も登録する。本番は登録しない（verify・health に吸収済み／休眠）。テスト用 */
+  opts: { legacy?: boolean } = {},
 ): void {
   const { root } = gh;
+  const legacyAdd = (t: Record<string, unknown>): void => {
+    if (opts.legacy) editor.add(t);
+  };
 
   /* diag と diff_stash の本体（tool と verify の内部呼び出しで共有）。
    * verify は指紋が無ければ自分で用意し、呼び出し回数を減らす */
@@ -109,59 +113,26 @@ export function registerOpsTools(
     state.unreadableStateNotice(root) ?? fallback;
   const noActiveError = (): Error => new Error(noActiveText().replace(/^error: /, ""));
 
-  editor.add({
-    name: "graphhopper_router_check",
-    description:
-      "diffサイズを機械測定してrouteを決める（advisor=小diff / polish=大diff: simplify を先に実行。verifier の角度は graphhopper_verify が選ぶ）。implementing完了時に1回呼ぶ。返り値の angle_slots / simplify に従って refs/verifier.md のレシピを実行する（散文は読まなくてよい）。self-graded完了防止のため、advisorでも第三者チェック（verifier）は省略できない",
-    input: S.obj({}, []),
-    output: S.obj(
-      {
-        route: S.enumOf(["advisor", "polish"]),
-        diff_lines: S.num("実効diffの行数（初期dirty除外）"),
-        threshold: S.num("route判定の閾値"),
-        angle_slots: S.num("選ぶ役が選ぶ角度の枠の数（agreement は別。graphhopper_verify が計画を作る）"),
-        simplify: S.bool("simplify を先に実行するか（route=polish のみ true）"),
-        deep: S.bool("RISK_PATHS に触れたか（参考情報）"),
-        deep_reason: S.optStr("deep=true の理由（触れたriskファイル）"),
-        next: S.str("次にやること（1行）"),
-      },
-      ["route", "diff_lines", "threshold", "angle_slots", "simplify", "deep", "next"],
-    ),
-    execute: async () => {
-      const active = state.getActive(root);
-      if (!active) throw noActiveError();
-      const cfg = state.readConfig(root);
-      const baseline = await state.resolveBaseline($, root, active.state);
-      const measured = await state.measureDiffLines($, root, baseline);
-      const diffLines = state.effectiveDiffLines(measured, active.state.initial_diff_lines);
-      const route: state.RouterRoute = diffLines > cfg.router_threshold_lines ? "polish" : "advisor";
-      const recorded = await state.recordRouterCheckWithRisk($, root, baseline, diffLines, route);
-      let next: string;
-      if (route === "polish") {
-        next = "refs/verifier.md の polish レシピ: diff_stash → simplify → 適用 → diag → diff_stash → verify({record:true}) → complete";
-      } else {
-        next = "refs/verifier.md の advisor レシピ: diag → diff_stash → verify({record:true}) → complete";
-      }
-      const slots = angleSlots({ route, difficulty: active.state.difficulty });
-      const simplify = route === "polish";
-      return structured(
-        {
-          route,
-          diff_lines: diffLines,
-          threshold: cfg.router_threshold_lines,
-          angle_slots: slots,
-          simplify,
-          deep: recorded.router.deep,
-          ...(recorded.router.deep_reason ? { deep_reason: recorded.router.deep_reason } : {}),
-          next,
-        },
-        [
-          `route: ${route} (${diffLines} lines, threshold ${cfg.router_threshold_lines})`,
-          `angle_slots: ${slots}${simplify ? " / simplify: yes" : ""}`,
-        ].join("\n"),
-      );
-    },
-  });
+  /* router_check の本体（旧ツールと verify の start/auto で共有）。route を測って記録する */
+  const routeCheckOnce = async () => {
+    const active = state.getActive(root);
+    if (!active) throw noActiveError();
+    const cfg = state.readConfig(root);
+    const baseline = await state.resolveBaseline($, root, active.state);
+    const measured = await state.measureDiffLines($, root, baseline);
+    const diffLines = state.effectiveDiffLines(measured, active.state.initial_diff_lines);
+    const route: state.RouterRoute = diffLines > cfg.router_threshold_lines ? "polish" : "advisor";
+    const recorded = await state.recordRouterCheckWithRisk($, root, baseline, diffLines, route);
+    return {
+      route,
+      diffLines,
+      threshold: cfg.router_threshold_lines,
+      slots: angleSlots({ route, difficulty: active.state.difficulty }),
+      simplify: route === "polish",
+      deep: recorded.router.deep,
+      deepReason: recorded.router.deep_reason ?? null,
+    };
+  };
 
   editor.add({
     name: "graphhopper_diff_stash",
@@ -191,10 +162,52 @@ export function registerOpsTools(
     },
   });
 
-  editor.add({
+  legacyAdd({
+    name: "graphhopper_router_check",
+    description:
+      "diffサイズを機械測定してrouteを決める（advisor=小diff / polish=大diff: simplify を先に実行。verifier の角度は graphhopper_verify が選ぶ）。implementing完了時に1回呼ぶ。返り値の angle_slots / simplify に従って refs/verifier.md のレシピを実行する（散文は読まなくてよい）。self-graded完了防止のため、advisorでも第三者チェック（verifier）は省略できない",
+    input: S.obj({}, []),
+    output: S.obj(
+      {
+        route: S.enumOf(["advisor", "polish"]),
+        diff_lines: S.num("実効diffの行数（初期dirty除外）"),
+        threshold: S.num("route判定の閾値"),
+        angle_slots: S.num("選ぶ役が選ぶ角度の枠の数（agreement は別。graphhopper_verify が計画を作る）"),
+        simplify: S.bool("simplify を先に実行するか（route=polish のみ true）"),
+        deep: S.bool("RISK_PATHS に触れたか（参考情報）"),
+        deep_reason: S.optStr("deep=true の理由（触れたriskファイル）"),
+        next: S.str("次にやること（1行）"),
+      },
+      ["route", "diff_lines", "threshold", "angle_slots", "simplify", "deep", "next"],
+    ),
+    execute: async () => {
+      const r = await routeCheckOnce();
+      const next = r.simplify
+        ? "verify({mode:\"start\"}) → simplify → verify({mode:\"finish\"})"
+        : "verify({}) で検証から記録まで";
+      return structured(
+        {
+          route: r.route,
+          diff_lines: r.diffLines,
+          threshold: r.threshold,
+          angle_slots: r.slots,
+          simplify: r.simplify,
+          deep: r.deep,
+          ...(r.deepReason ? { deep_reason: r.deepReason } : {}),
+          next,
+        },
+        [
+          `route: ${r.route} (${r.diffLines} lines, threshold ${r.threshold})`,
+          `angle_slots: ${r.slots}${r.simplify ? " / simplify: yes" : ""}`,
+        ].join("\n"),
+      );
+    },
+  });
+
+  legacyAdd({
     name: "graphhopper_verifier_set",
     description:
-      'verifier結果を記録する（互換用。通常は graphhopper_verify({record:true}) を使う。併用すると二重記録になり drift 回数が水増しされるので、単独で使うときだけ results を渡す）。resultsを渡すとlevel/targetは機械集約される（drift かつ target=implementing なら implementing に巻き戻し可能。target=design/requirementsは人間のhand-back待ち）。self-graded完了防止のため、resultsが空（=verifierを一度も呼んでいない）場合はエラーになる。drift を記録するたびに回数を数え、上限（verify_drift_max・既定3）に達したら goal を pause して paused=true を返す（止まってユーザーに聞く）。キーは results[].lens / results[].level / results[].summary / results[].target / results[].model / results[].severity / results[].prior / reason / model のみ',
+      'verifier結果を記録する（互換用。通常は graphhopper_verify を使う。併用すると二重記録になり drift 回数が水増しされるので、単独で使うときだけ results を渡す）。resultsを渡すとlevel/targetは機械集約される（drift かつ target=implementing なら implementing に巻き戻し可能。target=design/requirementsは人間のhand-back待ち）。self-graded完了防止のため、resultsが空（=verifierを一度も呼んでいない）場合はエラーになる。drift を記録するたびに回数を数え、上限（verify_drift_max・既定3）に達したら goal を pause して paused=true を返す（止まってユーザーに聞く）。キーは results[].lens / results[].level / results[].summary / results[].target / results[].model / results[].severity / results[].prior / reason / model のみ',
     input: S.obj(
       {
         results: S.arrOf(
@@ -350,7 +363,7 @@ export function registerOpsTools(
   editor.add({
     name: "graphhopper_verify",
     description:
-      "verifier を角度ごとに同期実行し、verifier_set にそのまま渡せる results を返す（既定では記録しない）。record: true なら実行後に同じ関数で記録し、level/target/next/paused/verify_drift_count も返す。角度は、前の diff で drift だった角度の持ち越し＋選ぶ役（verifier 1 回）が選んだ角度＋常設の agreement で、計画として sidecar に保存される。add で角度を足せる（枠の外・1 つの diff につき 2 個まで）。1 巡目に drift があれば、同じ種類の問題を探す追い検証（siblings）を 1 回だけ続けて走らせる。前提: 同じ diff で graphhopper_diag → graphhopper_diff_stash を済ませておくこと（指紋が3つ揃わなければ throw）。判定を読めなかった角度は missing に入る（results が欠けるので進めない）。lens は計画のうち一部だけ走らせ直す指定、add は計画に角度を足す指定（同時に渡せる）。record: true なら、判定が揃ったときに限り verifier_set と同じ関数で記録し、level/target/next/paused/verify_drift_count も返す（missing があれば記録せずに止まる）",
+      "polish の検証の入口（1 本）。mode: auto（既定）= route を測り、simplify が要るなら diff の path を返して止まる（stop: simplify）。不要なら診断→退避→角度計画→角度実行→記録まで 1 回。start = route と退避 diff だけ返す。finish = simplify の要否を見ずに検証して記録する（simplify 適用後に呼ぶ）。判定が揃えば記録まで済み、level/target/next/paused/verify_drift_count を返す（missing があれば記録せずに止まる）。角度は、前の diff で drift だった角度の持ち越し＋選ぶ役（verifier 1 回）が選んだ角度＋常設の agreement で、計画として sidecar に保存される。add で角度を足せる（枠の外・1 つの diff につき 2 個まで）。1 巡目に drift があれば、同じ種類の問題を探す追い検証（siblings）を 1 回だけ続けて走らせる。診断または退避が今の差分と合っていなければ自分で用意し、診断が失敗なら stop: diag で止まる。lens は計画のうち一部だけ走らせ直す指定、add は計画に角度を足す指定（同時に渡せる）",
     input: S.obj(
       {
         lens: S.arrOf(S.str("角度の id"), "実行する角度（計画の一部だけ走らせ直す。省略時は結果の無い角度すべて）"),
@@ -367,7 +380,10 @@ export function registerOpsTools(
           "計画に足す角度（枠の外。1 つの diff につき 2 個まで）",
         ),
         model: S.optStr("verifier のモデル上書き（provider/model）。config の model_allow/model_deny で検査される"),
-        record: S.bool("実行後に判定を記録する（既定 false）。true なら verifier_set と同じ関数で記録し、level/target/next/paused/verify_drift_count も返す。missing があるときは記録しない"),
+        mode: S.enumOf(
+          ["auto", "start", "finish"],
+          "auto（既定）: route を測り、simplify が要るなら提案用の情報（diff の path）を返して止まる。不要なら検証から記録まで1回。start: route と退避 diffだけ返す（検証しない）。finish: simplify の要否を見ずに検証して記録する（simplify 適用後に呼ぶ）",
+        ),
         timeoutMs: S.num("角度あたりの timeout ms（既定300000・上限600000）"),
         delayMs: S.num("起動ずらしの間隔 ms（既定5000。claude-oauth の単一プロキシ対策）"),
       },
@@ -375,6 +391,12 @@ export function registerOpsTools(
     ),
     output: S.obj(
       {
+        stop: S.optStr("止まった理由: simplify / start / diag（検証していない）"),
+        route: S.optStr("start/auto: advisor か polish"),
+        diff_lines: S.num("start/auto: 実効diffの行数"),
+        angle_slots: S.num("start/auto: 選ぶ役が選ぶ角度の枠の数"),
+        simplify: S.bool("start/auto: simplify が要るか"),
+        diff: S.optStr("start/simplify 停止時の退避 diff の path"),
         results: S.arrOf(
           S.obj(
             {
@@ -388,7 +410,7 @@ export function registerOpsTools(
             },
             ["lens", "level"],
           ),
-          "verify({record:true}) に渡せる結果（記録は verify が行う）",
+          "この結果は verify が記録済み（missing が無いとき）",
         ),
         summaries: S.arrOf(
           S.obj({ lens: S.str("角度の id"), summary: S.str("その角度の判定要約") }, ["lens", "summary"]),
@@ -405,14 +427,14 @@ export function registerOpsTools(
           "判定を読めなかった角度（空でなければ記録に進まない）",
         ),
         lenses: S.arrOf(S.str("角度の id"), "今回の計画（agreement を含む）"),
-        diff_hash: S.str("検証した diff の指紋（record 時に verdict へ写す値）"),
-        level: S.enumOf(["clean", "drift"], "record: true のときの機械集約された最終判定"),
-        target: S.enumOf(["implementing", "design", "requirements"], "record: true かつ drift のときの巻き戻し先"),
-        next: S.str("record: true のときの次にやること（1行）"),
-        paused: S.bool("record: true のとき、差し戻しの上限に達して goal を pause したか"),
-        verify_drift_count: S.num("record: true のとき、この goal で drift と判定した回数"),
+        diff_hash: S.str("検証した diff の指紋（記録する verdict に写す値）"),
+        level: S.enumOf(["clean", "drift"], "記録したときの機械集約された最終判定"),
+        target: S.enumOf(["implementing", "design", "requirements"], "記録して drift のときの巻き戻し先"),
+        next: S.str("記録したときの次にやること（1行）"),
+        paused: S.bool("記録したとき、差し戻しの上限に達して goal を pause したか"),
+        verify_drift_count: S.num("記録したとき、この goal で drift と判定した回数"),
       },
-      ["results", "summaries", "bodies", "missing", "lenses", "diff_hash"],
+      [],
     ),
     execute: async (input: unknown, context: unknown) => {
       const args = input as {
@@ -421,21 +443,59 @@ export function registerOpsTools(
         model?: string;
         timeoutMs?: number;
         delayMs?: number;
-        record?: boolean;
+        mode?: "auto" | "start" | "finish";
       };
       const active = state.getActive(root);
       if (!active) throw noActiveError();
-      /* 指紋が無ければ diag と stash を自分で用意する（呼び出し回数を減らす）。
-       * diag が失敗したら verify を走らせずに止まる（直すものがある証拠） */
-      if (!state.getStashDiffHash(root)) {
-        const d = await runDiagOnce();
-        if (d.status === "failed" || d.status === "timeout") {
+      const mode = args.mode ?? "auto";
+      let routeNow: state.RouterRoute | null = null;
+      /* start/auto: route を測る（simplify の要否）。start は退避 diff を作って返すだけ */
+      if (mode !== "finish") {
+        const r = await routeCheckOnce();
+        routeNow = r.route;
+        const routeOut = {
+          route: r.route,
+          diff_lines: r.diffLines,
+          angle_slots: r.slots,
+          simplify: r.simplify,
+          deep: r.deep,
+        };
+        if (mode === "start" || r.simplify) {
+          const s = await runStashOnce();
           return structured(
-            { stop: "diag", status: d.status, path: d.path, tail: d.tail },
-            `診断で止まった（${d.status}）: ${d.path}\n${d.tail}`,
+            {
+              stop: r.simplify ? "simplify" : "start",
+              ...routeOut,
+              diff: s.path,
+              next: r.simplify
+                ? "simplify の提案を出して適用し、verify({mode:\"finish\"}) を呼ぶ"
+                : "verify({mode:\"finish\"}) を呼ぶ（simplify は不要）",
+            },
+            `route: ${r.route} (${r.diffLines} lines) / simplify: ${r.simplify ? "yes" : "no"}\ndiff: ${s.path}`,
           );
         }
-        await runStashOnce();
+      }
+      /* diag と stash が今の差分と合っていなければ自分で用意する（呼び出し回数を減らす）。
+       * simplify 適用後は退避も診断も古くなるので、どちらが欠けていても両方やり直す
+       * （古いコードの診断を clean の根拠にしない）。diag が失敗したら検証せずに止まる */
+      {
+        const b = await state.resolveBaseline($, root, active.state);
+        const now = await state.computeDiffHash($, root, b);
+        const fresh =
+          !!now &&
+          state.getStashDiffHash(root) === now &&
+          state.diagExists(root, active.goal.id) &&
+          state.readDiagDiffHash(root, active.goal.id) === now;
+        if (!fresh) {
+          const d = await runDiagOnce();
+          if (d.status === "failed" || d.status === "timeout") {
+            return structured(
+              { stop: "diag", status: d.status, path: d.path, tail: d.tail },
+              `診断で止まった（${d.status}）: ${d.path}\n${d.tail}`,
+            );
+          }
+          await runStashOnce();
+        }
       }
       const goalId = active.goal.id;
       /* 採点基準の改ざんは検証を止める（design g-mwmnvx3x 判断1）。
@@ -459,7 +519,7 @@ export function registerOpsTools(
         }
       }
       const slots = angleSlots({
-        route: active.state.router.route,
+        route: routeNow ?? active.state.router.route,
         difficulty: active.state.difficulty,
       });
 
@@ -468,17 +528,17 @@ export function registerOpsTools(
       const current = await state.computeDiffHash($, root, baseline);
       if (!current) throw new Error("diff指紋が取れない（VCS不在またはbaseline不正）");
       const stashed = state.getStashDiffHash(root);
-      if (!stashed) throw new Error("先に graphhopper_diff_stash を呼べ（退避diffが無い）");
+      if (!stashed) throw new Error("退避diffが無い。graphhopper_verify を呼び直せ");
       if (stashed !== current) {
         throw new Error(
-          "退避した diff と現在の差分が違う（diff_stash の後に編集された）。graphhopper_diag → graphhopper_diff_stash をやり直せ",
+          "退避した diff と現在の差分が違う（diff_stash の後に編集された）。graphhopper_verify を呼び直せ（診断と退避は内部で取り直す）",
         );
       }
-      if (!state.diagExists(root, goalId)) throw new Error("先に graphhopper_diag を呼べ（診断ファイルが無い）");
+      if (!state.diagExists(root, goalId)) throw new Error("診断ファイルが無い。graphhopper_verify を呼び直せ");
       const diagHash = state.readDiagDiffHash(root, goalId);
       if (diagHash !== current) {
         throw new Error(
-          "診断が現在の差分より古い（diag の後に編集された）。graphhopper_diag → graphhopper_diff_stash をやり直せ",
+          "診断が現在の差分より古い（diag の後に編集された）。graphhopper_verify を呼び直せ",
         );
       }
 
@@ -714,9 +774,9 @@ export function registerOpsTools(
         ...(r.severity ? { severity: r.severity } : {}),
         ...(r.prior ? { prior: r.prior } : {}),
       }));
-      /* record: true なら結果が揃ったときだけ同じ関数で記録する（missing は記録しない） */
+      /* 結果が揃ったときだけ記録する（missing は記録しない） */
       const recorded =
-        args.record && missing.length === 0
+        missing.length === 0
           ? await recordVerifierVerdict($, root, active, resultsForRecord, {
               diffHash: current,
               model: modelName ?? undefined,
@@ -746,7 +806,7 @@ export function registerOpsTools(
             ? recorded.text
             : missing.length
               ? `verify: 判定不能 ${missing.map((m) => `${m.lens}(${m.reason})`).join(", ")} — 記録せずに止まる`
-              : `verify: ${shown.map((r) => `${r.lens}=${r.level}`).join(", ")}（次: graphhopper_verify({ record: true }) で記録する。互換: verifier_set）`,
+              : `verify: ${shown.map((r) => `${r.lens}=${r.level}`).join(", ")}`,
         ].join("\n"),
       );
     },
@@ -803,7 +863,7 @@ export function registerOpsTools(
     },
   });
 
-  editor.add({
+  legacyAdd({
     name: "graphhopper_discover_start",
     description:
       "loop-until-dry探索を開始する。件数が事前に分からない探索タスク（バグ探し・セキュリティ監査・網羅的レビュー）に使う。phase graphには影響しない",
@@ -828,7 +888,7 @@ export function registerOpsTools(
     },
   });
 
-  editor.add({
+  legacyAdd({
     name: "graphhopper_discover_tick",
     description:
       "1ラウンド分のfindingsを渡し、既見全体（reject/未採用も含む）に対してdedupeする。round cap（既定8）とdry判定（2連続新規0で停止）をここで機械的に強制する",
@@ -867,7 +927,7 @@ export function registerOpsTools(
     },
   });
 
-  editor.add({
+  legacyAdd({
     name: "graphhopper_discover_clear",
     description: "discoverセッションをクリアする",
     input: S.obj({}, []),
@@ -1187,7 +1247,7 @@ export function registerOpsTools(
     },
   });
 
-  editor.add({
+  legacyAdd({
     name: "graphhopper_scoreboard",
     description:
       "評価機能（成績表）: モデル×役割の成績表（verdict集計）とgoal転帰（巻き戻し・eval・採点）。マッピング判断の素材",

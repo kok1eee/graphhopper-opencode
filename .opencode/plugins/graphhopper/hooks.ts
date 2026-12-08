@@ -46,7 +46,7 @@ const SYSTEM_GUIDE = `## graphhopper（常駐）
 
 この環境には graphhopper プラグインが常駐している。複数ファイルにまたがる変更・設計判断を含む実装を依頼されたら、手を付ける前に graphhopper_goal(action: "start", title: ...) でループを開始する。単一ファイルの小修正・質問への回答・一回きりのコマンド実行程度なら、ループを作らず直接対応してよい。
 
-入口の route 判定は自動では走らない。goal を立てるかは、変更が複数ファイル・設計判断にまたがるかで自分で決める（迷ったら graphhopper_decide / graphhopper_invoke(graphhopper-advisor) を手動で使える）。
+入口の route 判定は自動では走らない。goal を立てるかは、変更が複数ファイル・設計判断にまたがるかで自分で決める（迷ったら graphhopper_invoke(graphhopper-advisor) で第二意見を取れる）。
 
 designing フェーズでは source ファイルの edit/write は物理的にブロックされる（書けるのは .graphhopper/plans/ 配下の design ドキュメントだけ）。まずユーザーに質問して合意を取り（答えが出るまで自動継続は止まる）、決定記録（決めたこと／やらないこと／完了の確かめ方）を書いてから implementing に遷移して実装する。
 

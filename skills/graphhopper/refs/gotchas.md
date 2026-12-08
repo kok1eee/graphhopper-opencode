@@ -13,19 +13,19 @@
 - **designing中に無理にEdit/Writeしようとしてエラーになったら**: 合意が先という合図。ユーザーに質問して答えを得て、決定記録（決めたこと／やらないこと／完了の確かめ方）を埋めてから implementing へ遷移する
 - **designing終了後に決定記録を書き直そうとしてエラーになったら**: 仕様変更や見落としがあっても 決定記録自体は書き換えない。`.graphhopper/plans/<goal-id>.log.md` に決定の経緯・棄却した代替案を追記する（決定記録はverifierのdrift検出アンカーなので不変を保つ）
 - **質問せずに implementing に飛ばない**: designing は合意を取る段階。調べて分かることは調べ、残った判断をユーザーに聞いて答えを待つ。推測で決定記録を埋めて進めると、実装後の verify が「合意との照合」で意味を失う
-- **route=polishなのに「念のため」でverifier fan-outを省略しない**: router_checkの判定はコード側の機械測定。無条件発火だったcouncilの再発防止はここで担保されている
+- **route=polishなのに「念のため」でverifier fan-outを省略しない**: verify の start が測る route 判定はコード側の機械測定。無条件発火だったcouncilの再発防止はここで担保されている
 - **simplify の diff を inline で subagent に渡さない**: main context を汚す。`graphhopper_diff_stash` の返却pathで渡す（verifierと共用。agent は shell ツール不可なので自分で diff は取れない）
-- **route=advisor なのに simplify を実行しない**: simplify は route=polish（大diff）のときだけの条件分岐 node。advisor（小diff）ではスキップが正しい。逆に polish で飛ばすのも禁止（レシピは `router_check` の `simplify` で分岐する）
+- **route=advisor なのに simplify を実行しない**: simplify は route=polish（大diff）のときだけの条件分岐 node。advisor（小diff）ではスキップが正しい。逆に polish で飛ばすのも禁止（レシピは `verify({mode:"start"})` の `simplify` で分岐する）
 - **1 goal 1 driver**: 自動継続（idle 注入・cascade 切替）は bind したセッションだけが受ける（二重駆動防止）。
   別セッションへ移すときは `graphhopper_handoff` で書き出すか、session_id を指定して resume で bind し直す
 - **非法遷移は拒否される**: designing→implementing→polish→done のみ（polish→implementing巻き戻し可）。
   特に `setPhase(done)` の直指定は不可（doneはverifier clean後のcompleteのみ）
 - **simplify で critical を自動適用して設計を変えない**: interface / signature / 公開 API の振る舞いを変える提案は high 扱いで人間に提示。勝手に直すと design レベルの変更になる
-- **simplify 適用後に eval_cmd を再実行しないで verifier に進まない**: critical 適用でコードが再変更されている。`recipe: tail` の `graphhopper_diag` が eval_cmd を回すので、`failed`/`timeout` でないことを見てから verifier に進む（`unset`＝eval_cmd 未設定でも verifier は走るが、診断の不在を clean の根拠にしない）
-- **route=advisorだからverifier呼び出し自体を省略しない**: 「小diffだから自分で見れば十分」は禁止。`graphhopper_verify({record:true})`は結果が空だと記録を機械的に拒否する（self-graded完了防止のゲート。互換の`graphhopper_verifier_set`も同じ）ので、必ず `graphhopper_verify` を1回呼んで記録まで済ませる。`graphhopper_invoke` で自前の results を作ると3指紋の照合をすり抜けるため、`verify` 自体が壊れている場合の例外に限る
+- **simplify 適用後に eval_cmd を再実行しないで verifier に進まない**: critical 適用でコードが再変更されている。`recipe: tail` の `verify({mode:"finish"})` が内部で eval_cmd を回すので、`failed`/`timeout` でないことを見てから verifier に進む（`unset`＝eval_cmd 未設定でも verifier は走るが、診断の不在を clean の根拠にしない）
+- **route=advisorだからverifier呼び出し自体を省略しない**: 「小diffだから自分で見れば十分」は禁止。`graphhopper_verify` は結果が空だと記録を機械的に拒否する（self-graded完了防止のゲート）ので、必ず `graphhopper_verify` を1回呼んで記録まで済ませる。`graphhopper_invoke` で自前の results を作ると3指紋の照合をすり抜けるため、`verify` 自体が壊れている場合の例外に限る
 - **verifier fan-outへの指示を「重大な問題だけ報告」にしない**: 全件報告→機械集約が正しい順序（保守的な指示は再現率を落とす）。`results` に詰めるのは各角度の `level` そのまま（キーは `lens`/`level`/`target`/`model`/`severity`/`prior`。持ち越した角度の `prior` は verify が付けるのでそのまま渡す。`charter`・`verdict`・`note` は存在しない）。メインの裁量でdriftを握り潰さない（集約ルールがコード側にあるため握り潰せない）
-- **`graphhopper_verify` の前提を飛ばさない**: 退避diff・診断・現在のdiffの指紋が3つ揃わないと throw する（design g-mwiocibp）。順序は `diag` → `diff_stash` → `verify` で固定。simplify を適用した後も同じ順で取り直す
-- **`graphhopper_attempt`を省略しない（eval_cmd 未設定のとき）**: 呼ばなければfail_streakが0のまま止まり、詰まっていても oracle への相談が起動しない。eval_cmd 未設定なら実装試行のたびに毎回呼ぶ。eval_cmd 設定中は idle の eval が自動記録するので呼ばない（設計は refs/implementing.md）
+- **`graphhopper_verify` の前提を飛ばさない**: 退避diff・診断・現在のdiffの指紋が3つ揃わないと throw する（design g-mwiocibp）。verify が診断と退避を内部で取り直す（simplify 適用後も `finish` を呼べばよい）
+- **eval_cmd を設定せずに実装しない**: 未設定だと fail_streak が 0 のまま止まり、詰まっていても oracle への相談が起動しない。`graphhopper_set_eval` を最初に 1 度設定する（自己申告の `graphhopper_attempt` は登録解除済み。設計は refs/implementing.md）
 - **escalate: trueが出たのに自力でもう一度だけ試そうとしない**: 閾値はコード側の機械カウント。無視して回すと同じ失敗を繰り返すだけになりがちなので、必ずoracleに相談してから再試行する
 
 - **モデル割当を変えたらTUI再起動**: 実行中セッションのagent→モデル束縛は古いまま残る（`task()`は初回解決を維持し、config変更が伝播しない実証あり）。`graphhopper_invoke` と `graphhopper_verify` は毎回configを読み直すため新割当が効く。subagent呼び出しはinvoke系を優先し、fan-out前は最初に1件だけ投げてDBでモデルを確認せよ

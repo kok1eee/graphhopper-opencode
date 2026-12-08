@@ -63,7 +63,7 @@ function tools(root: string, ctx: unknown = {}): Map<string, ToolDef> {
     },
   };
   // ctx は status/intent capture で session API を触る場合だけ差し替える
-  registerCoreTools(editor as never, { ctx: ctx as never, root });
+  registerCoreTools(editor as never, { ctx: ctx as never, root }, { legacy: true });
   return map;
 }
 
@@ -92,7 +92,7 @@ function opsTools(root: string, ctx: unknown = {}): Map<string, ToolDef> {
   registerOpsTools({ add: (t: Record<string, unknown>) => void map.set(t.name as string, t as unknown as ToolDef) } as never, {
     ctx: ctx as never,
     root,
-  });
+  }, { legacy: true });
   return map;
 }
 
@@ -587,10 +587,8 @@ describe("plugin: invoke / scoreboard", () => {
     return map;
   }
 
-  test("invoke と scoreboard が登録される", () => {
-    const m = opsTools(tmpRoot());
-    expect(m.has("graphhopper_invoke")).toBe(true);
-    expect(m.has("graphhopper_scoreboard")).toBe(true);
+  test("invoke が登録される", () => {
+    expect(opsTools(tmpRoot()).has("graphhopper_invoke")).toBe(true);
   });
 
   test("invoke は fake binary の本文を返す", async () => {
@@ -720,7 +718,7 @@ describe("plugin: invoke / scoreboard", () => {
   }, 40000);
 
   test("scoreboard は見出し3つを返す / formatScoreboard", async () => {
-    const r = (await opsTools(tmpRoot()).get("graphhopper_scoreboard")!.execute({})) as { content: string };
+    const r = (await tools(tmpRoot()).get("graphhopper_health")!.execute({ action: "scoreboard" })) as { content: string };
     expect(r.content).toBe("## models\n## goals\n## hints");
     expect(
       formatScoreboard({
@@ -1180,7 +1178,7 @@ describe("plugin: graphhopper_verify（design g-mwiocibp 判断3・4）", () => 
       expect(r.output["missing"]).toEqual([]);
       expect(r.content).toContain("既定の角度");
       expect(String(r.output["diff_hash"])).toMatch(/^[0-9a-f]{40}$/);
-      expect(r.content).toContain("agreement=clean");
+      expect(r.output["level"]).toBe("clean");
       // 返した results は verifier_set にそのまま通る
       const vs = outOf(
         await opsTools(root).get("graphhopper_verifier_set")!.execute(
@@ -1677,16 +1675,11 @@ describe("plugin: graphhopper_verify（design g-mwiocibp 判断3・4）", () => 
     writeFileSync(join(root, "a.txt"), "x\ny\n");
     const m = opsTools(root);
     // g-mx6pmk7m の続き: 指紋が無ければ verify が diag と stash を内部で実行する（呼び出し回数の削減）
-    await m.get("graphhopper_verify")!.execute({ delayMs: 0 }, { sessionID: "s1" });
+    await m.get("graphhopper_verify")!.execute({ mode: "start" }, { sessionID: "s1" });
     expect((await import("./state")).getStashDiffHash(root)).toBeTruthy();
-    // 退避後に編集したら止まる（古い diff を検証しない）
+    // 退避後に編集したら、古い diff では検証せず diag と stash を取り直す（simplify 適用後の finish の前提）
+    const before = (await import("./state")).getStashDiffHash(root);
     writeFileSync(join(root, "a.txt"), "x\ny\nz\n");
-    await expect(m.get("graphhopper_verify")!.execute({}, { sessionID: "s1" })).rejects.toThrow(
-      /編集された/,
-    );
-    // diag → diff_stash をやり直せば通る（前提の順序が固定されている）
-    await m.get("graphhopper_diag")!.execute({}, { sessionID: "s1" });
-    await m.get("graphhopper_diff_stash")!.execute({}, { sessionID: "s1" });
     const dir = tmpRoot();
     const bin = fakeVerifier(dir, `echo '\`\`\`json'; echo '{"level":"clean","summary":"ok"}'; echo '\`\`\`'`);
     const prev = process.env["GH_OPENCODE_BIN"];
@@ -1694,6 +1687,140 @@ describe("plugin: graphhopper_verify（design g-mwiocibp 判断3・4）", () => 
     try {
       const r = outOf(await m.get("graphhopper_verify")!.execute({ delayMs: 0 }, { sessionID: "s1" }));
       expect(r.output["missing"]).toEqual([]);
+      expect((await import("./state")).getStashDiffHash(root)).not.toBe(before);
+    } finally {
+      if (prev === undefined) delete process.env["GH_OPENCODE_BIN"];
+      else process.env["GH_OPENCODE_BIN"] = prev;
+    }
+  });
+});
+
+describe("verify の mode（start / auto / finish）と旧ツールの登録解除（第3段）", () => {
+  function fakeVerifier(dir: string, body: string): string {
+    const bin = join(dir, "fake-opencode");
+    writeFileSync(bin, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    return bin;
+  }
+  type Out = { output: Record<string, unknown>; content: string };
+  const outOf = (r: unknown): Out => r as Out;
+  async function gitRootWithDiff(lines: number): Promise<string> {
+    const { $ } = await import("bun");
+    const root = tmpRoot();
+    await $`git init -q ${root}`.quiet();
+    await $`git -C ${root} config user.email t@t`.quiet();
+    await $`git -C ${root} config user.name t`.quiet();
+    writeFileSync(join(root, "a.txt"), "x\n");
+    writeFileSync(join(root, ".gitignore"), ".graphhopper/\n");
+    await $`git -C ${root} add -A`.quiet();
+    await $`git -C ${root} commit -qm init`.quiet();
+    startGoal(root, "structured", "s1");
+    writeFileSync(join(root, "a.txt"), Array(lines).fill("y").join("\n") + "\n");
+    return root;
+  }
+  test("本番の登録に router_check と verifier_set は無い（opts.legacy なし）", () => {
+    const map = new Map<string, unknown>();
+    registerOpsTools({ add: (t: Record<string, unknown>) => void map.set(t.name as string, t) } as never, {
+      ctx: {} as never,
+      root: tmpRoot(),
+    });
+    expect(map.has("graphhopper_router_check")).toBe(false);
+    expect(map.has("graphhopper_verifier_set")).toBe(false);
+    expect(map.has("graphhopper_verify")).toBe(true);
+  });
+
+  test("本番の登録に休眠ツール（discover_* / decide / attempt / scoreboard）は無い。legacy では登録される（第4段）", () => {
+    const dormant = [
+      "graphhopper_discover_start",
+      "graphhopper_discover_tick",
+      "graphhopper_discover_clear",
+      "graphhopper_decide",
+      "graphhopper_attempt",
+      "graphhopper_scoreboard",
+    ];
+    const reg = (legacy: boolean): Set<string> => {
+      const names = new Set<string>();
+      const ed = { add: (t: Record<string, unknown>) => void names.add(t.name as string) } as never;
+      const gh = { ctx: {} as never, root: tmpRoot() };
+      registerCoreTools(ed, gh, { legacy });
+      registerOpsTools(ed, gh, { legacy });
+      return names;
+    };
+    const prod = reg(false);
+    const leg = reg(true);
+    for (const n of dormant) {
+      expect(prod.has(n)).toBe(false);
+      expect(leg.has(n)).toBe(true);
+    }
+    expect(prod.has("graphhopper_health")).toBe(true);
+  });
+
+  test("start は route と diff の path を返し、検証も記録もしない", async () => {
+    const root = await gitRootWithDiff(450);
+    const st = await import("./state");
+    const gid = st.getActive(root)?.goal.id ?? "";
+    const r = outOf(
+      await opsTools(root).get("graphhopper_verify")!.execute({ mode: "start" }, { sessionID: "s1" }),
+    );
+    expect(r.output["stop"]).toBe("simplify");
+    expect(r.output["route"]).toBe("polish");
+    expect(r.output["simplify"]).toBe(true);
+    expect(typeof r.output["diff"]).toBe("string");
+    expect(r.output["results"]).toBeUndefined();
+    expect(st.readHistory(root).some((h) => h.type === "verifier_verdict" && h.goal === gid)).toBe(false);
+  });
+
+  test("auto で大きい diff は simplify の提案で止まり、検証しない", async () => {
+    const root = await gitRootWithDiff(450);
+    const r = outOf(await opsTools(root).get("graphhopper_verify")!.execute({}, { sessionID: "s1" }));
+    expect(r.output["stop"]).toBe("simplify");
+    expect(r.output["results"]).toBeUndefined();
+  });
+  test("finish は大きい diff でも simplify で止まらず記録し、drift で回数が増える", async () => {
+    const { $ } = await import("bun");
+    const root = tmpRoot();
+    await $`git init -q ${root}`.quiet();
+    await $`git -C ${root} config user.email t@t`.quiet();
+    await $`git -C ${root} config user.name t`.quiet();
+    writeFileSync(join(root, "a.txt"), "x\n");
+    writeFileSync(join(root, ".gitignore"), ".graphhopper/\n");
+    await $`git -C ${root} add -A`.quiet();
+    await $`git -C ${root} commit -qm init`.quiet();
+    const st = await import("./state");
+    const gid = startGoal(root, "finish", "s1").goal.id;
+    writeFileSync(planPath(root, gid), compliantDesignDoc({ title: "f", tasks: ["- [ ] T1（判断1）: x"] }), "utf8");
+    writeFileSync(join(root, "a.txt"), Array(450).fill("y").join("\n") + "\n");
+    const dir = tmpRoot();
+    const bin = fakeVerifier(dir, `echo '\`\`\`json'; echo '{"level":"drift","target":"implementing","summary":"x"}'; echo '\`\`\`'`);
+    const prev = process.env["GH_OPENCODE_BIN"];
+    process.env["GH_OPENCODE_BIN"] = bin;
+    try {
+      const r = outOf(await opsTools(root).get("graphhopper_verify")!.execute({ mode: "finish", delayMs: 0 }, { sessionID: "s1" }));
+      expect(r.output["stop"]).toBeUndefined();
+      expect(r.output["level"]).toBe("drift");
+      expect(r.output["verify_drift_count"]).toBe(1);
+      expect(st.readHistory(root).some((h) => h.type === "verifier_verdict" && h.goal === gid)).toBe(true);
+    } finally {
+      if (prev === undefined) delete process.env["GH_OPENCODE_BIN"];
+      else process.env["GH_OPENCODE_BIN"] = prev;
+    }
+  });
+
+  test("auto で小さい diff は今測った route（advisor）の枠で検証する（前回が polish でも）", async () => {
+    const root = await gitRootWithDiff(3);
+    const st = await import("./state");
+    const sp = join(root, ".graphhopper", "state.json");
+    const ws = JSON.parse(readFileSync(sp, "utf8"));
+    ws.router = { ...ws.router, route: "polish" };
+    writeFileSync(sp, JSON.stringify(ws));
+    const dir = tmpRoot();
+    const bin = fakeVerifier(dir, `echo '\`\`\`json'; echo '{"level":"clean","summary":"ok"}'; echo '\`\`\`'`);
+    const prev = process.env["GH_OPENCODE_BIN"];
+    process.env["GH_OPENCODE_BIN"] = bin;
+    try {
+      const r = outOf(await opsTools(root).get("graphhopper_verify")!.execute({ delayMs: 0 }, { sessionID: "s1" }));
+      expect(r.output["stop"]).toBeUndefined();
+      // advisor の枠は 2（agreement を除く）。polish の古い値なら 4 になる
+      expect((r.output["lenses"] as string[]).length).toBeLessThanOrEqual(3);
     } finally {
       if (prev === undefined) delete process.env["GH_OPENCODE_BIN"];
       else process.env["GH_OPENCODE_BIN"] = prev;
@@ -2052,7 +2179,7 @@ describe("plugin tool: complete ゲートの observe（design g-mwmnvx3x 判断3
       .get("graphhopper_goal")!
       .execute({ action: "complete" }, { sessionID: "s1" });
     expect(textOf(out)).toContain("error:");
-    expect(textOf(out)).toContain("graphhopper_verify({record:true})");
+    expect(textOf(out)).toContain("graphhopper_verify({mode:finish})");
   });
 
   test("goal 開始時に凍結したモードは、goal 中の config 変更で変わらない", async () => {

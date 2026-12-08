@@ -28,6 +28,7 @@ import { catalogPolicyWarning } from "../../../src/bake";
 import * as state from "../../../src/state";
 import { clearWaitTimer, noteSession, S, text, type Gh } from "./shared";
 import { formatFailures, formatRoutes, summarizeFailures, summarizeRoutes, type Ev } from "../../../src/insights";
+import { formatScoreboard } from "../../../src/scoreboard-format";
 
 /** .graphhopper/ の JSONL を読む（壊れた行は飛ばす）。読み取り専用の集計用 */
 function readEvents(root: string, file = "history.jsonl"): Ev[] {
@@ -140,8 +141,13 @@ async function builtinGoalRefusal(
 export function registerCoreTools(
   editor: { add(tool: Record<string, unknown>): void },
   gh: Gh,
+  /** legacy: 休眠ツール（decide / attempt）も登録する。本番は登録しない（第4段）。テスト用 */
+  opts: { legacy?: boolean } = {},
 ): void {
   const { root } = gh;
+  const legacyAdd = (t: Record<string, unknown>): void => {
+    if (opts.legacy) editor.add(t);
+  };
   /* 「goal なし」と「状態ファイルが読めない」を混同しない（g-mwoernih 決めたこと4） */
   const noActiveText = (fallback = "no active goal"): string =>
     state.unreadableStateNotice(root) ?? fallback;
@@ -381,7 +387,7 @@ export function registerCoreTools(
           if (a.state.last_verifier?.level !== "clean") {
             const r = gate(
               "verifier",
-              "error: complete には直近の graphhopper_verify({record:true})（集約 clean）が必要です（self-graded 完了は禁止）。" +
+              "error: complete には直近の graphhopper_verify({mode:finish})（集約 clean）が必要です（self-graded 完了は禁止）。" +
                 "小diffで verifier fan-out が不要なら、人間の明示的な判断がある場合のみ force: true を使ってください。",
             );
             if (r) return text(r);
@@ -394,7 +400,7 @@ export function registerCoreTools(
           if (mismatch) {
             const r = gate(
               "diff_hash",
-              "error: 検証後に差分が変わっています（verifier clean の時点と不一致）。graphhopper_verify({record:true}) で再検証してから complete してください。" +
+              "error: 検証後に差分が変わっています（verifier clean の時点と不一致）。graphhopper_verify({mode:finish}) で再検証してから complete してください。" +
                 "差分が問題ないと人間が判断した場合のみ force: true を使ってください（監査ログに diff_gate: forced が残ります）。",
             );
             if (r) return text(r);
@@ -556,19 +562,20 @@ export function registerCoreTools(
   editor.add({
     name: "graphhopper_health",
     description:
-      "L5（失敗の目録）。failures=history.jsonl から失敗を原因別に集計（既定 30 日）、routes=decisions.jsonl の入口判定（direct/goal）とその後の結果の内訳。読み取り専用。次のハーネス改善を数字で選ぶための道具",
+      "L5（失敗の目録）。failures=history.jsonl から失敗を原因別に集計（既定 30 日）、routes=decisions.jsonl の入口判定（direct/goal）とその後の結果の内訳、scoreboard=モデル×役割の成績表（verdict集計）とgoal転帰。読み取り専用。次のハーネス改善を数字で選ぶための道具",
     input: S.obj(
       {
-        action: S.enumOf(["failures", "routes"]),
+        action: S.enumOf(["failures", "routes", "scoreboard"]),
         days: S.num("集計する日数（既定 30）"),
       },
       ["action"],
     ),
     execute: async (input: unknown) => {
-      const args = input as { action: "failures" | "routes"; days?: number };
+      const args = input as { action: "failures" | "routes" | "scoreboard"; days?: number };
       const opts = {
         ...(typeof args.days === "number" && args.days > 0 ? { days: args.days } : {}),
       };
+      if (args.action === "scoreboard") return text(formatScoreboard(state.buildScoreboard(root)));
       if (args.action === "failures") {
         return text(formatFailures(summarizeFailures(readEvents(root), opts)));
       }
@@ -605,7 +612,7 @@ export function registerCoreTools(
     },
   });
 
-  editor.add({
+  legacyAdd({
     name: "graphhopper_decide",
     description: "d1 decision-modelで入口routeを判定する（手動専用。自動の入口判定は 2026-12-03 に廃止した）。requestを渡すとroute＋confidenceを返す。stateは書かない",
     input: S.obj({ request: S.str("これからやる内容のテキスト") }, ["request"]),
@@ -628,7 +635,7 @@ export function registerCoreTools(
   editor.add({
     name: "graphhopper_set_eval",
     description:
-      "implementingの合否を機械判定するコマンド（テスト/lint/typecheck等）を設定する。設定後はturn終了（idle）ごとに自動実行され、pass=polishへ自動遷移・fail=fail_streak機械カウントになる。graphhopper_attemptの自己申告より優先される",
+      "implementingの合否を機械判定するコマンド（テスト/lint/typecheck等）を設定する。設定後はturn終了（idle）ごとに自動実行され、pass=polishへ自動遷移・fail=fail_streak機械カウントになる。",
     input: S.obj(
       { cmd: S.str("実行するシェルコマンド（例: 'npx tsc --noEmit && npm test'）。空文字で解除") },
       ["cmd"],
@@ -641,12 +648,12 @@ export function registerCoreTools(
       return text(
         args.cmd
           ? `eval_cmd set: ${args.cmd}\n次のターン終了時から自動実行される。`
-          : "eval_cmd cleared. graphhopper_attemptの自己申告にフォールバックする。",
+          : "eval_cmd cleared. 合否の機械判定は止まる（fail_streakは数えられない）。",
       );
     },
   });
 
-  editor.add({
+  legacyAdd({
     name: "graphhopper_attempt",
     description:
       "implementingでの実装試行の成否を記録する（graphhopper_set_evalでeval_cmdを設定していない場合の自己申告フォールバック。eval_cmd設定済みなら自動実行されるのでこのツールは不要）。連続失敗がstuck_threshold（既定2）に達したら escalate=true を返し、graphhopper_invoke(agent: 'graphhopper-oracle') での相談を促す。okな試行やphase遷移でfail_streakはリセットされる（eval_cmd設定中はokでも戻さない。合否はevalが決める）。連続失敗がmax_eval_fails（既定6）に達するとgoalがpauseする（自動停止の回数に数える。何も変えずにresumeすると1ターンでまた止まる）",
