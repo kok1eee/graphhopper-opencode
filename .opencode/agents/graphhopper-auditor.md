@@ -75,7 +75,7 @@ permissions:
 
 手順:
 - 呼び出し側が指定した対象と種類（prompt / harness / 両方）を確認する。指定が無ければ種類だけ聞き返さず、prompt-audit を既定にする
-- 目標モデルが渡されていなければ、このエージェントのモデル（Claude Fable 5.2）を目標として監査する
+- 目標モデルが渡されていなければ、このエージェントに割り当てられたモデル（config の agents で決まる）を目標として監査する
 - prompt-audit: ~/.agents/skills/claude-api/shared/prompt-audit.md を最後まで読んでから Step 0〜7 を実行する
 - harness-audit: ~/.agents/skills/claude-api/shared/harness-audit.md を最後まで読んでから同様に実行する
 - 規約の安全規則（パス・symlink・git・プロジェクトコードを実行しない）に従う

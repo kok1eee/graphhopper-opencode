@@ -6,7 +6,7 @@ description: "designing→implementing→polishのgoal駆動ループ。Use when
 # graphhopper — designing/implementing/polish ループ
 
 graphhopper本体（Claude Code版）の3相グラフをopencodeに移植したもの。
-判断は「メイン + graphhopper-verifier」の2層で足りるという原則（council再発防止）を踏襲する。
+判断は「メイン + graphhopper-verifier」の2層で足りる（判断役を増やさない。無条件に走る合議は置かない）。
 designing は**ユーザーとの質問と合意**の段階で、設計ドキュメントを書く段階ではない。
 
 ## どのnodeに何を振るか（typesafe流「need→手段」対応表）
@@ -21,9 +21,9 @@ designing は**ユーザーとの質問と合意**の段階で、設計ドキュ
 | 大diff整理 | simplify（route=polishのみ） | 提案のみ。適用はメイン |
 | ルール/harnessの棚卸し | `graphhopper-auditor`（依頼時のみ） | prompt-audit / harness-audit を回し、指摘と差分案を返す。適用はメイン。goal 完了ごとには呼ばない |
 
-独立した問いなら並列に投げ、メインが統合する。判断は増やさない（council再発防止）。
+独立した問いなら並列に投げ、メインが統合する。判断は増やさない。
 auditor は「監査して」と頼まれた時と、外部の記事・プラクティスを渡された時にだけ呼ぶ（高価なモデルなので空振りさせない）。
-渡すものは 3 点: **対象**（ファイル/ディレクトリ）・**種類**（prompt / harness / 両方）・**目標モデル**（未指定なら prompt-audit の既定に従う）。モデルは config で Fable 5.2 に固定されているので、invoke で model を指定しない。
+渡すものは 3 点: **対象**（ファイル/ディレクトリ）・**種類**（prompt / harness / 両方）・**目標モデル**（未指定なら prompt-audit の既定に従う）。auditor のモデルは config の割当で固定されているので、invoke で model を指定しない。
 レシピのコードブロック（`skills/graphhopper/refs/**` の実行手順）は auditor の変更提案の対象外。適用はメインが行う。
 相談（`graphhopper_invoke`）は履歴に `invoke` として自動で残る。記録用のツールは無い。
 
@@ -82,8 +82,8 @@ verify は `refs/checks.md` の diff トリガ付きチェックも必ず実行�
 `graphhopper_invoke` で同期実行できる（`task()` でもよいが、結果が届く前に
 `usability_set` を呼ばないこと）。
 agent→モデル束縛はセッション開始時に凍結されるため、(1)モデル割当を変えたら
-新規セッションで始める（resume・再起動では直らない）(2)最初の子でDB上のモデルを
-確認してから本流しする。(2)で割当と違うモデルが動いたら、そのセッションでは
+opencode を再起動する（プロセスを立て直せば同じセッションを再開してよい。再起動せず resume を続けても直らない）(2)最初の子でDB上のモデルを
+確認してから本流（fan-out）を流す。(2)で割当と違うモデルが動いたら、そのセッションでは
 `graphhopper_invoke` を使う（毎回configを読み直す）。枠切れ時のみ `task()`＋親継承を許す
 （親がOAuthなら$0。結果のmodelは verify 等に明示し、復旧したら invoke に戻す）。
 `graphhopper_invoke` の `model` は config の `model_allow` / `model_deny` で
@@ -92,7 +92,7 @@ agent→モデル束縛はセッション開始時に凍結されるため、(1)
 `task()` のモデルは `.opencode/agents/*.md` の焼き込み値で決まるため、
 `bun scripts/gen-agents.ts` が bake 時に同じ deny で検査し、違反があれば書き込まず
 exit 1 する。deny を変えたら焼き直す。`--check` で config とのズレを検出できる。
-凍結された既存セッション（resume）には反映されないので、新規セッションで始める。
+凍結された既存セッションは再起動で解ける（再起動せず resume を続けても反映されない）。
 resume 時に catalog へ model_allow/model_deny 違反のモデルが焼かれていると応答に警告が付く。
 cascade の切替先（baseline/escalate/quality 等）も deny で拒否され、拒否時は切り替えない
 （goal 終了時の復元は通す）。CI は `bun scripts/gen-agents.ts --check-policy` で
@@ -137,10 +137,10 @@ designing → implementing → polish（verify start で route 測定） ─┬�
 
 ### 入口判定（goal か direct か）
 
-自動判定は行わない（2026-12-03 に廃止）。goal を立てるかはメインが決める（複数ファイル・設計判断にまたがるなら goal）。
+自動判定は行わない。goal を立てるかはメインが決める（複数ファイル・設計判断にまたがるなら goal）。
 
-- `graphhopper_decide` は登録解除した（第4段）。呼ばずに、迷ったら `graphhopper_invoke(graphhopper-advisor)` で第二意見を取る
-- 自動の入口判定・nudge・shadow は走らない（2026-12-03 に廃止）
+- 迷ったら `graphhopper_invoke(graphhopper-advisor)` で第二意見を取る
+- 自動の入口判定・nudge・shadow は走らない
 - goal start の難易度は判定しない（implementing の判定し直しだけ。上の「難易度がどこで決まるか」）
 
 ### designing
@@ -305,7 +305,7 @@ compaction時はd1 keep-listが自動注入される（要約落ち防止の制�
 - 戻せない削除（DB・バケット・ファイル）。先に dump や設定のバックアップを取る
 - push / merge（goal 完了時に commit まではしてよいが、push は指示があるまでしない）
 - API キーの発行・失効・ローテーション
-- implementing 以降に、承認済みの決定記録の内容を変える必要が出たとき（designing 中の加筆・verifier 指摘の反映は含まない）
+- implementing 以降に、承認済みの決定記録の内容を変える必要が出たとき（designing 中の加筆・verifier 指摘の反映は含まない。承認されても design は書き換えず、log に追記する）
 - `AGENTS.md`・`skills/**.md` の一括置換（同じ置換を複数箇所へ一度に適用すること。1 行ずつの修正なら不要）
 - 既定を超える fan-out の本数、または既定にないモデルへの格上げ
   （phase 連動の cascade 切替、verifier の角度の並列実行など定常の呼び出しは対象外）
@@ -317,7 +317,7 @@ compaction時はd1 keep-listが自動注入される（要約落ち防止の制�
 
 `cascade.phase_models`（phase → モデル）を置くと、`graphhopper_phase` で phase が変わるたびにメインのモデルを切り替え、
 `history.jsonl` に `cascade_switch` を記録する。値 `"main"` は **goal 開始時のモデル**（`cascade.restore`）。
-main が baseline と同じ（deepseek で始めた）ときは `main_fallback` → `expert` → `escalate` の順で代替する。
+main が baseline と同じ（goal を baseline のモデルで始めた）ときは `main_fallback` → `expert` → `escalate` の順で代替する。
 
 推奨: `{"designing":"main","polish":"main"}`。implementing は未指定にして baseline（安い実装モデル）で回し、
 fail 昇格の経路を殺さない。

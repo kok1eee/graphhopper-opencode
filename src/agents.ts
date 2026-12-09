@@ -15,8 +15,8 @@
  * （どちらも `claude-oauth` provider）。tier 思想（researcher=最下層 /
  * verifier・oracle=上位品質）はそのまま、具体モデルは割当表で差し替える。
  * 系列多様性の議論（flywheelの2-vendor構成）はgraphhopperの**判断node**には不要——
- * 判断は「メイン + verifier」の2層で足りるというgraphhopper自体の設計原則
- * （council再発防止）に合わせ、判断系でvendorを増やさない。
+ * 判断は「メイン + verifier」の2層で足りるというgraphhopper自体の設計原則に合わせ、
+ * 判断系でvendorを増やさない。無条件に走る合議は置かない。
  *
  * 全て読み取り専用（edit deny + bash は `rg` / `fd` のみ許可）。実装はメインループ側だけが行う。
  * ユーザーが opencode.json(c) に同名 agent を定義している場合はそちらを優先する。
@@ -378,7 +378,7 @@ export const GRAPHHOPPER_AGENTS: Record<string, V2AgentDef> = {
       "",
       "手順:",
       "- 呼び出し側が指定した対象と種類（prompt / harness / 両方）を確認する。指定が無ければ種類だけ聞き返さず、prompt-audit を既定にする",
-      "- 目標モデルが渡されていなければ、このエージェントのモデル（Claude Fable 5.2）を目標として監査する",
+      "- 目標モデルが渡されていなければ、このエージェントに割り当てられたモデル（config の agents で決まる）を目標として監査する",
       "- prompt-audit: ~/.agents/skills/claude-api/shared/prompt-audit.md を最後まで読んでから Step 0〜7 を実行する",
       "- harness-audit: ~/.agents/skills/claude-api/shared/harness-audit.md を最後まで読んでから同様に実行する",
       "- 規約の安全規則（パス・symlink・git・プロジェクトコードを実行しない）に従う",

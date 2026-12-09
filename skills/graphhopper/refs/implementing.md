@@ -3,8 +3,8 @@
     （公式doc・仕様・実装例を webfetch / context7 で。URLと引用付き、判断なし。
     context7に無い一般web（issue・blog・changelog）は websearch、
     コード例は webfetch（grep.app の URL を直接）にフォールバック）
-  - **モデル**: primary は `opencode-go/minimax-m3.1-flash-free`（無料枠）。枠切れ・遅いときは
-    課金枠の `minimax/MiniMax-M3.1-Flash` に手動切替できる（割当表を書き換えて
+  - **モデル**: 割当は config の割当表で決まる（既定は無料枠）。枠切れ・遅いときは
+    課金枠のモデルに手動切替できる（割当表を書き換えて
     `bun scripts/gen-agents.ts` して再起動）
   - 独立した問いなら `graphhopper_invoke` で2体を**並列**に呼び、メインが統合する（discover fan-outと同型。
     1つの応答で2件をまとめて呼ぶ。`execute` の中ではない）
@@ -56,7 +56,7 @@
   タスクを足したなら、polish へ進む**前に**全部を completed か cancelled にしておくこと
   （1 件も足していなければ、この手順は要らない）
 - **eval_cmd を必ず設定する**（`graphhopper_set_eval`）。fail_streak は idle の eval だけが機械カウントする。
-  自己申告ツール（`graphhopper_attempt`）は第4段で登録解除した。eval_cmd が無い goal では詰まりの検知
+  自己申告のツールは無い。eval_cmd が無い goal では詰まりの検知
   （oracle への相談）が自動では起動しない。テスト手段が無い goal は `cmd: "true"` を設定し、
   詰まったと自分で判断したら `graphhopper_invoke(graphhopper-oracle)` を手動で呼ぶ。進捗メモは会話・log に残す
 - **evalは自動**: eval_cmd設定後はターン終了ごとにidle evalが走る。遷移しない場合は `graphhopper_status` で phase と eval_cmd を確認する（goal切替でeval_cmdは消える。start白紙が仕様）
@@ -66,7 +66,7 @@
     失敗試行（何を試して何が起きたか）を渡し、助言を受けて別のアプローチで再試行する
   - 同一goal内の2回目以降のoracle相談も `graphhopper_invoke` を再度呼ぶ（invoke に session 継続は無い）。
     prompt には前回の質問・助言の結論（採用/棄却した案）・現在の失敗ログを要約して渡す
-  - **これはrouter gate（diffサイズ）とは別軸のタイミング判断**——無条件で毎回opusを呼ぶのではなく、
+  - **これはrouter gate（diffサイズ）とは別軸のタイミング判断**——無条件で毎回 oracle を呼ぶのではなく、
     本当に詰まった時だけ上位モデルのコストを払う graph engineering の分岐点
   - stuck 信号は fail 系 1 つ＋進捗停滞系 2 つの計 3 系統。優先順位は fail_streak → 停滞系。
     停滞系（`stuck:`）は同じ理由なら 1 回だけ通知され（`noteStuckNotified`）、fail_streak の

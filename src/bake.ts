@@ -174,7 +174,7 @@ export function catalogPolicyWarning(
   if (v.length === 0) return null;
   return (
     `注意: agent catalog に model_allow/model_deny 違反が ${v.length} 件あります（${v.map((x) => x.agent).join(", ")}）。` +
-    "resume はモデルを凍結するため反映されません。bun scripts/gen-agents.ts で焼き直し、新規セッションで開始してください。"
+    "resume はモデルを凍結するため反映されません。bun scripts/gen-agents.ts で焼き直し、opencode を再起動してください（同じセッションを再開してよい）。"
   );
 }
 
