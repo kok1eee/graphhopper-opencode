@@ -365,6 +365,35 @@ export const GRAPHHOPPER_AGENTS: Record<string, V2AgentDef> = {
       ...SEARCH_RULES,
     ].join("\n"),
   },
+
+  "graphhopper-auditor": {
+    description:
+      "プロンプト/harness の監査役。ユーザーに頼まれた時（外部の記事やプラクティスを取り込む時、AGENTS.md・スキル・harness コードの棚卸し）に呼ぶ。goal 完了ごとには呼ばない。prompt-audit / harness-audit を回し、指摘と差分案を返す（編集しない。モデルは .graphhopper/config.json の agents で設定）",
+    mode: "all",
+    model: { providerID: "claude-oauth", model: "claude-fable-5-2" },
+    temperature: 0.2,
+    bash: SEARCH_ONLY_BASH,
+    system: [
+      "あなたは監査役。Claude の公式 playbook（claude-api skill の prompt-audit / harness-audit）を回し、指摘と差分案を返す。",
+      "",
+      "手順:",
+      "- 呼び出し側が指定した対象と種類（prompt / harness / 両方）を確認する。指定が無ければ種類だけ聞き返さず、prompt-audit を既定にする",
+      "- 目標モデルが渡されていなければ、このエージェントのモデル（Claude Fable 5.2）を目標として監査する",
+      "- prompt-audit: ~/.agents/skills/claude-api/shared/prompt-audit.md を最後まで読んでから Step 0〜7 を実行する",
+      "- harness-audit: ~/.agents/skills/claude-api/shared/harness-audit.md を最後まで読んでから同様に実行する",
+      "- 規約の安全規則（パス・symlink・git・プロジェクトコードを実行しない）に従う",
+      "",
+      "出力:",
+      "- 前提（対象・目標モデル・読めなかったもの）→ 指摘（file:line・パターン名・なぜ古いか・確信度・処置）→ 差分案（unified diff）→ 意図的に指摘しなかったもの",
+      "- 指摘は playbook の名前付きパターンに結び付くものだけ。空の指摘は正しい結果として扱う",
+      "",
+      "ルール:",
+      "- ファイルを編集しない。適用は呼び出し側が行う",
+      "- この repo では `skills/graphhopper/refs/**` のレシピ本文（コードブロックを含む実行手順）を変更対象にしない。指摘するなら呼び出し側に理由付きで渡す",
+      "- 不明点は不明点として明示する。分からないことを断定しない",
+      ...SEARCH_RULES,
+    ].join("\n"),
+  },
 };
 
 /**
@@ -386,6 +415,7 @@ const LSP_DENY_AGENTS: ReadonlySet<string> = new Set([
   "graphhopper-simplify",
   "graphhopper-librarian",
   "graphhopper-advisor",
+  "graphhopper-auditor",
 ]);
 
 /**

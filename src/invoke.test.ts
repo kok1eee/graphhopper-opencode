@@ -16,6 +16,7 @@ import {
   PROMPT_MAX_CHARS,
   SALVAGE_PROMPT,
   SALVAGE_TIMEOUT_MS,
+  AUDITOR_TIMEOUT_MS,
   SIMPLIFY_TIMEOUT_MS,
   STDOUT_MAX_CHARS,
   alternativeModel,
@@ -181,6 +182,11 @@ describe("defaultTimeoutMs", () => {
   test("simplify だけ 300 秒（成功 10 回の最長が 273 秒）", () => {
     expect(defaultTimeoutMs("graphhopper-simplify")).toBe(SIMPLIFY_TIMEOUT_MS);
     expect(defaultTimeoutMs("graphhopper-simplify")).toBe(300000);
+  });
+  test("auditor は 600 秒（1 ファイルの監査でも 10 分を超えた）", () => {
+    expect(defaultTimeoutMs("graphhopper-auditor")).toBe(AUDITOR_TIMEOUT_MS);
+    expect(AUDITOR_TIMEOUT_MS).toBe(600000);
+    expect(defaultFirstOutputMs("graphhopper-auditor")).toBe(FIRST_OUTPUT_JUDGEMENT_MS);
   });
   test("最初の出力を待つ上限は判断ノードだけ 90 秒", () => {
     expect(defaultFirstOutputMs("graphhopper-librarian")).toBe(FIRST_OUTPUT_MS);

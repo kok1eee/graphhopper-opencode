@@ -246,6 +246,47 @@ describe("verifier の既定（design g-mwiwxc5a 判断5）", () => {
   });
 });
 
+describe("auditor の既定（g-mxfrk6g4）", () => {
+  test("監査役は fable 5.2 既定・読み取り専用で、割当の #variant も反映される", () => {
+    const def = GRAPHHOPPER_AGENTS["graphhopper-auditor"]!;
+    expect(def.model).toEqual({ providerID: "claude-oauth", model: "claude-fable-5-2" });
+    expect(def.bash).toEqual(SEARCH_ONLY_BASH);
+    expect(def.system).toContain("prompt-audit");
+    // 割当表の "#xhigh" が variant として残る（焼き直しで .md に載る値）
+    expect(parseModelRef("claude-oauth/claude-fable-5-2#xhigh")).toEqual({
+      providerID: "claude-oauth",
+      model: "claude-fable-5-2",
+      variant: "xhigh",
+    });
+  });
+
+  test("割当表から fable 5.2 #xhigh に解決され、未知 agent の警告が出ない", () => {
+    // 実ユーザーのグローバル設定を読まない
+    const prev = process.env.GRAPHHOPPER_CONFIG;
+    const dir = mkdtempSync(join(tmpdir(), "gh-auditor-cfg-"));
+    const globalCfg = join(dir, "global.json");
+    writeFileSync(
+      globalCfg,
+      JSON.stringify({ agents: { "graphhopper-auditor": "claude-oauth/claude-fable-5-2#xhigh" } }),
+      "utf8",
+    );
+    process.env.GRAPHHOPPER_CONFIG = globalCfg;
+    try {
+      const root = mkdtempSync(join(tmpdir(), "gh-auditor-proj-"));
+      const r = resolveAgentAssignments(root);
+      expect(r.updates["graphhopper-auditor"]?.model).toEqual({
+        providerID: "claude-oauth",
+        model: "claude-fable-5-2",
+        variant: "xhigh",
+      });
+      expect(r.warnings.filter((w) => w.agent === "graphhopper-auditor")).toEqual([]);
+    } finally {
+      if (prev === undefined) delete process.env.GRAPHHOPPER_CONFIG;
+      else process.env.GRAPHHOPPER_CONFIG = prev;
+    }
+  });
+});
+
 describe("subagent read-only guard (v2 permissions)", () => {
   test("全subagentのpermissionsにedit deny＋graphhopper_edit deny", () => {
     for (const [name, def] of Object.entries(GRAPHHOPPER_AGENTS)) {

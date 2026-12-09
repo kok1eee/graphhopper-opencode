@@ -19,8 +19,12 @@ designing は**ユーザーとの質問と合意**の段階で、設計ドキュ
 | repo内事実収集 | researcher（read-only） | graft-first。判断を含めない |
 | repo外公式doc | librarian（read-only） | URL・引用付き。判断を含めない |
 | 大diff整理 | simplify（route=polishのみ） | 提案のみ。適用はメイン |
+| ルール/harnessの棚卸し | `graphhopper-auditor`（依頼時のみ） | prompt-audit / harness-audit を回し、指摘と差分案を返す。適用はメイン。goal 完了ごとには呼ばない |
 
 独立した問いなら並列に投げ、メインが統合する。判断は増やさない（council再発防止）。
+auditor は「監査して」と頼まれた時と、外部の記事・プラクティスを渡された時にだけ呼ぶ（高価なモデルなので空振りさせない）。
+渡すものは 3 点: **対象**（ファイル/ディレクトリ）・**種類**（prompt / harness / 両方）・**目標モデル**（未指定なら prompt-audit の既定に従う）。モデルは config で Fable 5.2 に固定されているので、invoke で model を指定しない。
+レシピのコードブロック（`skills/graphhopper/refs/**` の実行手順）は auditor の変更提案の対象外。適用はメインが行う。
 相談（`graphhopper_invoke`）は履歴に `invoke` として自動で残る。記録用のツールは無い。
 
 **難易度がどこで決まるか**:

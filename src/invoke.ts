@@ -20,16 +20,23 @@ export { ANGLE_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, MIN_TIMEOUT_MS } 
  * xhigh は既定 effort の約 2 倍の時間を使う（design g-mwjsd3om 判断2） */
 export const JUDGEMENT_AGENT_TIMEOUT_MS = 240000;
 
-/** invoke の既定 timeout。advisor / oracle だけ長く取る */
+/** 監査の既定 timeout。playbook を最後まで読んで数ファイルを見るので長く取る
+ * （実測: 1 ファイルの監査でも 10 分を超えた。回収は SALVAGE_TIMEOUT_MS が別に足される） */
+export const AUDITOR_TIMEOUT_MS = 600000;
+
+/** invoke の既定 timeout。判断ノードと監査は長く取る */
 export function defaultTimeoutMs(agent: string): number {
   if (agent === "graphhopper-advisor" || agent === "graphhopper-oracle") return JUDGEMENT_AGENT_TIMEOUT_MS;
   if (agent === "graphhopper-simplify") return SIMPLIFY_TIMEOUT_MS;
+  if (agent === "graphhopper-auditor") return AUDITOR_TIMEOUT_MS;
   return DEFAULT_TIMEOUT_MS;
 }
 
-/** 最初の出力を待つ上限。判断ノードだけ倍にする */
+/** 最初の出力を待つ上限。判断ノードと監査は倍にする（xhigh で最初の応答が遅い） */
 export function defaultFirstOutputMs(agent: string): number {
-  return agent === "graphhopper-advisor" || agent === "graphhopper-oracle"
+  return agent === "graphhopper-advisor" ||
+    agent === "graphhopper-oracle" ||
+    agent === "graphhopper-auditor"
     ? FIRST_OUTPUT_JUDGEMENT_MS
     : FIRST_OUTPUT_MS;
 }
