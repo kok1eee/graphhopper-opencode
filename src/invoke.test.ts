@@ -27,6 +27,7 @@ import {
   newSessionID,
   resolveModel,
   runChild,
+  parseRunStream,
   runWithRecovery,
   withTimeBudget,
   type InvokeResult,
@@ -141,7 +142,20 @@ describe("invoke 引数検証", () => {
 describe("buildArgs", () => {
   test("基本形（-- 境界・shell非経由の配列）", () => {
     const a = buildArgs({ agent: "graphhopper-librarian", model: "p/m", dir: "/r", title: "t", prompt: "hi" });
-    expect(a).toEqual(["run", "--standalone", "--model", "p/m", "--agent", "graphhopper-librarian", "--title", "t", "--", "hi"]);
+    expect(a).toEqual([
+      "run",
+      "--standalone",
+      "--format",
+      "json",
+      "--model",
+      "p/m",
+      "--agent",
+      "graphhopper-librarian",
+      "--title",
+      "t",
+      "--",
+      "hi",
+    ]);
   });
   test("model省略時はflag自体付けない", () => {
     const a = buildArgs({ agent: "graphhopper-librarian", dir: "/r", title: "t", prompt: "hi" });
@@ -366,6 +380,42 @@ describe("alternativeModel（やり直し・回収に使う代替モデル）", 
         ).toBe("opencode-go/deepseek-v4.1-flash");
       },
     );
+  });
+});
+
+describe("--format json の解釈（harness-audit 指摘3）", () => {
+  const lines = [
+    JSON.stringify({ type: "step_start", part: { type: "step-start" } }),
+    JSON.stringify({ type: "text", part: { type: "text", text: "Hello" } }),
+    JSON.stringify({ type: "text", part: { type: "text", text: "world" } }),
+    JSON.stringify({
+      type: "step_finish",
+      part: { cost: 0.002, tokens: { input: 100, output: 3, reasoning: 1, cache: { read: 10, write: 2 } } },
+    }),
+  ].join("\n");
+
+  test("text を連結し、tokens と cost を合算する", () => {
+    const p = parseRunStream(lines);
+    expect(p.recognized).toBe(true);
+    expect(p.text).toBe("Hello\nworld");
+    expect(p.usage).toEqual({ input: 100, output: 3, reasoning: 1, cache_read: 10, cache_write: 2, cost: 0.002 });
+  });
+
+  test("JSON として読めない出力は生テキストのまま（fake binary の後方互換）", () => {
+    const p = parseRunStream("plain answer\nsecond line");
+    expect(p.recognized).toBe(false);
+    expect(p.text).toBe("plain answer\nsecond line");
+    expect(p.usage).toBeUndefined();
+  });
+
+  test("runChild は JSON を回答に混ぜず、usage を返す", async () => {
+    const spawn = fakeSpawn((p) => {
+      p.stdout.emit("data", Buffer.from(lines, "utf8"));
+      p.emit("exit", 0);
+    });
+    const r = await runChild("opencode", ["run"], { timeoutMs: 5000, cwd: "/tmp", childEnv: {} }, spawn);
+    expect(r.output).toBe("Hello\nworld");
+    expect(r.usage?.input).toBe(100);
   });
 });
 

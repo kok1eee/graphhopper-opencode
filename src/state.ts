@@ -814,6 +814,17 @@ export type HistoryEvent =
       goal: string;
       agent: string;
       model: string | null;
+      /** config の割当から解決したモデル（model 未指定のときも入る） */
+      resolved_model?: string | null;
+      /** 子の使用量（opencode run --format json の step_finish 合算）。取れなければ null */
+      tokens?: {
+        input: number;
+        output: number;
+        reasoning: number;
+        cache_read: number;
+        cache_write: number;
+        cost: number;
+      } | null;
       timed_out: boolean;
       cancelled: boolean;
       /** 無応答で打ち切ったあと同じセッションから答えを回収できたか */

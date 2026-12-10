@@ -1306,6 +1306,8 @@ export function registerOpsTools(
             goal: act.goal.id,
             agent: a.agent,
             model: a.model ?? null,
+            resolved_model: resolveModel(root, a.agent, a.model) ?? null,
+            tokens: r.usage ?? null,
             timed_out: !!r.timedOut,
             cancelled: !!r.cancelled,
             salvage: !!r.salvaged,

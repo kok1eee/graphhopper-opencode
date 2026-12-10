@@ -14,6 +14,78 @@ import { getActive, readConfig, type GraphhopperConfig } from "./state";
 
 export const PROMPT_MAX_CHARS = 12000;
 export const STDOUT_MAX_CHARS = 30000;
+
+/** 子 1 回分の使用量（opencode run --format json の step_finish から合算） */
+export interface RunUsage {
+  input: number;
+  output: number;
+  reasoning: number;
+  cache_read: number;
+  cache_write: number;
+  cost: number;
+}
+
+export function addUsage(a?: RunUsage, b?: RunUsage): RunUsage | undefined {
+  if (!a) return b;
+  if (!b) return a;
+  return {
+    input: a.input + b.input,
+    output: a.output + b.output,
+    reasoning: a.reasoning + b.reasoning,
+    cache_read: a.cache_read + b.cache_read,
+    cache_write: a.cache_write + b.cache_write,
+    cost: a.cost + b.cost,
+  };
+}
+
+/** opencode run --format json の stdout を「回答本文＋使用量」に直す。
+ * JSON として読めない出力（fake binary・将来の形式変更）は生テキストとして返す（後方互換） */
+export function parseRunStream(raw: string): { text: string; usage?: RunUsage; recognized: boolean } {
+  const texts: string[] = [];
+  let usage: RunUsage | undefined;
+  let recognized = false;
+  for (const line of raw.split("\n")) {
+    const t = line.trim();
+    if (!t.startsWith("{")) continue;
+    let ev: unknown;
+    try {
+      ev = JSON.parse(t);
+    } catch {
+      continue;
+    }
+    const e = ev as {
+      type?: unknown;
+      part?: { type?: unknown; text?: unknown; tokens?: Record<string, unknown>; cost?: unknown };
+    };
+    if (typeof e.type !== "string") continue;
+    if (e.type === "text" && e.part?.type === "text" && typeof e.part.text === "string") {
+      recognized = true;
+      texts.push(e.part.text);
+      continue;
+    }
+    if (e.type === "step_finish") {
+      recognized = true;
+      const tk = e.part?.tokens as
+        | { input?: number; output?: number; reasoning?: number; cache?: { read?: number; write?: number } }
+        | undefined;
+      if (tk) {
+        usage = addUsage(usage, {
+          input: Number(tk.input ?? 0),
+          output: Number(tk.output ?? 0),
+          reasoning: Number(tk.reasoning ?? 0),
+          cache_read: Number(tk.cache?.read ?? 0),
+          cache_write: Number(tk.cache?.write ?? 0),
+          cost: Number(e.part?.cost ?? 0),
+        });
+      }
+      continue;
+    }
+    /* step_start / tool 系は「JSON 形式で動いている」証拠として扱う */
+    if (e.type.startsWith("step_") || e.type.startsWith("tool")) recognized = true;
+  }
+  if (!recognized) return { text: raw, recognized: false };
+  return { text: texts.join("\n"), usage, recognized: true };
+}
 import { DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, MIN_TIMEOUT_MS } from "./invoke-limits";
 export { ANGLE_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, MIN_TIMEOUT_MS } from "./invoke-limits";
 /** 判断ノードのうち effort を上げる agent（advisor / oracle）の既定 timeout。
@@ -159,7 +231,7 @@ export function buildArgs(a: {
   sessionID?: string;
 }): string[] {
   void a.dir;
-  const args = ["run", "--standalone"];
+  const args = ["run", "--standalone", "--format", "json"];
   if (a.model) args.push("--model", a.model);
   if (a.sessionID) args.push("--session", a.sessionID);
   args.push("--agent", a.agent, "--title", a.title, "--", a.prompt);
@@ -216,6 +288,8 @@ export interface InvokeResult {
   restarted?: boolean;
   /** 時間切れのあと、同じセッションから答えを回収できたか */
   salvaged?: boolean;
+  /** 子の使用量（--format json の step_finish 合算。取れなければ undefined） */
+  usage?: RunUsage;
 }
 
 export interface RunChildOpts {
@@ -270,7 +344,9 @@ export function runChild(
       const elapsedMs = Date.now() - started;
       const elapsedS = (elapsedMs / 1000).toFixed(1);
       const fallbackWarning = /Falling back to default agent/.test(stderr);
-      let output = truncate(stdout, STDOUT_MAX_CHARS);
+      /* --format json のイベント列から本文だけを取り出す（JSON が混ざらないように） */
+      const parsed = parseRunStream(stdout);
+      let output = truncate(parsed.text, STDOUT_MAX_CHARS);
       const errTail = stderr.split("\n").slice(-20).join("\n").trim();
       if (cancelled) {
         output += `\nerror: invoke cancelled by client (killed after ${elapsedS}s)`;
@@ -287,7 +363,16 @@ export function runChild(
         output += `\nwarning: agent fell back to default (read-only not enforced by agent def)`;
       }
       const failed = cancelled || idleTimedOut || timedOut || code !== 0;
-      resolvePromise({ output, timedOut, elapsedMs, fallbackWarning, cancelled, idleTimedOut, failed });
+      resolvePromise({
+        output,
+        timedOut,
+        elapsedMs,
+        fallbackWarning,
+        cancelled,
+        idleTimedOut,
+        failed,
+        ...(parsed.usage ? { usage: parsed.usage } : {}),
+      });
     };
     let code: number | null = 0;
     // 最初の出力が来たら「無応答」の見張りを外す（stderr の「> 役 · モデル」も出力とみなす）
@@ -450,7 +535,11 @@ export async function runWithRecovery(input: {
     // 残りの持ち時間だけ与える（無応答で捨てた分を二重に取らない）
     const remaining = Math.max(MIN_TIMEOUT_MS, input.timeoutMs - r.elapsedMs);
     const second = await run({ model: retryModel, sessionID, timeoutMs: remaining });
-    r = { ...second, elapsedMs: r.elapsedMs + second.elapsedMs };
+    r = {
+      ...second,
+      elapsedMs: r.elapsedMs + second.elapsedMs,
+      ...(addUsage(r.usage, second.usage) ? { usage: addUsage(r.usage, second.usage) } : {}),
+    };
   }
   // 中身を `opencode session export <ID>` で見られるよう、打ち切った子の ID を添える
   const withSession = (x: InvokeResult, note: string): InvokeResult => ({
@@ -469,13 +558,17 @@ export async function runWithRecovery(input: {
   });
   const elapsedMs = r.elapsedMs + salv.elapsedMs;
   if (salv.failed || salv.timedOut || salv.cancelled || salv.idleTimedOut || salv.output.trim() === "") {
-    return withSession({ ...r, elapsedMs }, "時間切れのあとの回収も失敗した。");
+    return withSession(
+      { ...r, elapsedMs, ...(addUsage(r.usage, salv.usage) ? { usage: addUsage(r.usage, salv.usage) } : {}) },
+      "時間切れのあとの回収も失敗した。",
+    );
   }
   return withSession(
     {
       ...r,
       salvaged: true,
       elapsedMs,
+      ...(addUsage(r.usage, salv.usage) ? { usage: addUsage(r.usage, salv.usage) } : {}),
       fallbackWarning: r.fallbackWarning || salv.fallbackWarning,
       output: salv.output,
     },
