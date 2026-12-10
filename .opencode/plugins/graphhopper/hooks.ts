@@ -206,6 +206,14 @@ function toLike(m: V2Msg): state.SessionMessageLike {
   return { info: { id: String(m.id ?? ""), role }, parts };
 }
 
+/** eval 出力の末尾だけを渡す。切ったときは先頭に省略量を書く
+ * （モデルは渡された行が全部だと読むため。マーカーは固定文言） */
+export function tailWithMarker(output: string, n = 20): string {
+  const lines = output.split("\n");
+  const shown = lines.slice(-n);
+  return (lines.length > shown.length ? `[先頭 ${lines.length - shown.length} 行を省略]\n` : "") + shown.join("\n");
+}
+
 export function tailLikes(all: V2Msg[]): state.SessionMessageLike[] | null {
   const size = JSON.stringify(all).length;
   if (size > MAX_FETCH_CHARS) {
@@ -962,7 +970,7 @@ async function onIdleBody(
   if (active.state.phase === "implementing" && active.state.eval_cmd) {
     const cmd = active.state.eval_cmd;
     const result = await state.runEval($, root, cmd);
-    const tail = result.output.split("\n").slice(-20).join("\n");
+    const tail = tailWithMarker(result.output);
     state.noteEvalFingerprint(root, `${result.ok}:${state.fnv1a(tail)}`);
     const r = state.recordAttempt(root, result.ok, result.ok ? "" : `eval failed: ${cmd}`);
     if (!result.ok && !r.giveUp) cascadeNote = await syncCascade(gh);

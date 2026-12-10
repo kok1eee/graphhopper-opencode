@@ -71,6 +71,14 @@ function sess(gh: Gh, context: Ctx): string {
   return id;
 }
 
+/** verifier 本文の保存・引き渡し上限。切ったときは黙って隠さず、末尾に省略量を書く
+ * （切られた本文を追い検証が「無かった指摘」と読むのを防ぐ。マーカーは固定文言） */
+const VERIFIER_BODY_MAX = 6000;
+export function truncateWithMarker(body: string, max = VERIFIER_BODY_MAX): string {
+  if (body.length <= max) return body;
+  return `${body.slice(0, max)}\n…（残り ${body.length - max} 文字を省略）`;
+}
+
 export function registerOpsTools(
   editor: { add(tool: Record<string, unknown>): void },
   gh: Gh,
@@ -601,7 +609,7 @@ export function registerOpsTools(
         ...(modelName ? { model: modelName } : {}),
         ...(x.severity ? { severity: x.severity } : {}),
         ...(x.prior ? { prior: x.prior } : {}),
-        ...(x.level === "drift" ? { body: x.body.slice(0, 6000) } : {}),
+        ...(x.level === "drift" ? { body: truncateWithMarker(x.body) } : {}),
         summary: x.summary ?? "",
       });
 
@@ -713,9 +721,9 @@ export function registerOpsTools(
         for (const x of runs) {
           if (x.level === undefined) {
             missing.push({ lens: x.lens, reason: x.reason ?? "判定不能" });
-            bodiesOf.push({ lens: x.lens, body: x.body.slice(0, 6000) });
+            bodiesOf.push({ lens: x.lens, body: truncateWithMarker(x.body) });
           } else if (x.level === "drift") {
-            bodiesOf.push({ lens: x.lens, body: x.body.slice(0, 6000) });
+            bodiesOf.push({ lens: x.lens, body: truncateWithMarker(x.body) });
           }
         }
         const ok = runs.filter((x) => x.level !== undefined).map(toSaved);

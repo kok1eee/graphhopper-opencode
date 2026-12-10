@@ -22,7 +22,7 @@ import { tmpdir } from "node:os";
 import { compliantDesignDoc, fillCompliantDesign } from "./design-fixture";
 import { join } from "node:path";
 import { registerCoreTools } from "../.opencode/plugins/graphhopper/tools-core";
-import { registerOpsTools } from "../.opencode/plugins/graphhopper/tools-ops";
+import { registerOpsTools, truncateWithMarker } from "../.opencode/plugins/graphhopper/tools-ops";
 import { readHandoff, handoffPath } from "./handoff";
 import { resumeGoal } from "./state";
 import { formatScoreboard } from "./scoreboard-format";
@@ -574,6 +574,16 @@ describe("plugin tool: graphhopper_phase の進捗ゲート", () => {
     const out = textOf(await phase!.execute({ phase: "polish" }, ctx));
     expect(out).toContain("phase -> polish");
     expect(readTodos(root, g.id).items.length).toBe(0);
+  });
+});
+
+describe("verifier 本文の truncation（harness-audit 指摘2）", () => {
+  test("上限以下は無変更、超えたら末尾に省略量を書く", () => {
+    const short = "a".repeat(6000);
+    expect(truncateWithMarker(short)).toBe(short);
+    const long = truncateWithMarker("b".repeat(6500));
+    expect(long.startsWith("b".repeat(6000))).toBe(true);
+    expect(long).toContain("残り 500 文字を省略");
   });
 });
 

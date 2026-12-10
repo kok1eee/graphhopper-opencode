@@ -10,7 +10,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { registerHooks, tailLikes } from "../.opencode/plugins/graphhopper/hooks";
+import { registerHooks, tailLikes, tailWithMarker } from "../.opencode/plugins/graphhopper/hooks";
 import { writeHandoff } from "./handoff";
 import { readHistory, readState, resumeGoal, setEvalCmd, setPhase as stateSetPhase, startGoal } from "./state";
 import { clearAllWaitTimers } from "../.opencode/plugins/graphhopper/shared";
@@ -371,6 +371,18 @@ describe("plugin hook: 判定をやめた後の system（g-mwn9al7r）", () => {
     /* 失敗しても例外を投げない（ユーザー入力を止めない） */
     await promptHook({ sessionID: "s-main", prompt: { text: "続き" } });
     expect(entryCalls.length).toBe(0);
+  });
+});
+
+describe("eval 出力の truncation（harness-audit 指摘1）", () => {
+  test("20 行以下はそのまま、超えたら先頭に省略した行数を書く", () => {
+    const few = Array.from({ length: 20 }, (_, i) => `l${i}`).join("\n");
+    expect(tailWithMarker(few)).toBe(few);
+    const many = Array.from({ length: 30 }, (_, i) => `l${i}`).join("\n");
+    const out = tailWithMarker(many);
+    expect(out.startsWith("[先頭 10 行を省略]\n")).toBe(true);
+    expect(out.endsWith("l29")).toBe(true);
+    expect(out).not.toContain("l0\n");
   });
 });
 
