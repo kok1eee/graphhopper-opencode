@@ -827,9 +827,9 @@ export type HistoryEvent =
       } | null;
       timed_out: boolean;
       cancelled: boolean;
-      /** 無応答で打ち切ったあと同じセッションから答えを回収できたか */
+      /** 時間切れのあと同じセッションから答えを回収できたか */
       salvage?: boolean;
-      /** 無応答で打ち切ったあと別モデルでやり直したか */
+      /** 旧: 無応答で打ち切ったあと別モデルでやり直したか（その機構は削除。過去の履歴用で、新規は常に false） */
       restart?: boolean;
       /** 実測の所要ミリ秒（較正用） */
       elapsed_ms?: number;
