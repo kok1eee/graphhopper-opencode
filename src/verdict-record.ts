@@ -1,7 +1,7 @@
 /**
  * verdict-record — verifier の判定を記録する共通本体（design verify-merge 第2段）。
  *
- * `graphhopper_verifier_set` と `graphhopper_verify` の両方がここを通る。
+ * `graphhopper_verify` とテストがここを通る（旧 verifier_set は削除済み）。
  * 検証（checkVerifierResults）→ 集約（aggregateVerdicts）→ 記録（setVerifierVerdict）→
  * drift 回数・上限 pause → next 文、を 1 箇所に閉じる（入口ごとに手順がずれないように）。
  */

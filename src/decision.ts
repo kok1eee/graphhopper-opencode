@@ -199,24 +199,6 @@ export async function logDecision(
   }
 }
 
-/** decide/select 結果を 1 行の要約にする（tool 応答と注入文の共通文面） */
-export function formatDecisionSummary(r: DecideResult): string[] {
-  const conf = r.confidence === null ? "n/a" : r.confidence.toFixed(2);
-  const diff = r.difficulty ?? "unknown";
-  const diffConf = r.difficultyConfidence !== null ? `（confidence=${r.difficultyConfidence}）` : "";
-  const rawNote = r.rawRoute ? `（d1の生の選択=${r.rawRoute}）` : "";
-  return [
-    `route=${r.route}（confidence=${conf}。${r.reason}）${rawNote}`,
-    `difficulty=${diff}${diffConf}`,
-  ];
-}
-
-/** decide結果から次に採る行動の指示文 */
-export function formatDecisionNextStep(r: DecideResult): string {
-  if (r.route === "direct") return "次: loopなしで直接対応せよ。goalは作らない。";
-  return "次: graphhopper_goal(action: 'start', title: ...) でループを開始する。";
-}
-
 /* d1応答からNoul確率を抜く（compact側と共有。応答形変更時の修正点集約） */
 export function extractNoulProbs(
   answers: DecisionAnswers,

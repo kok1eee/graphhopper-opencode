@@ -23,6 +23,7 @@ import { compliantDesignDoc, fillCompliantDesign } from "./design-fixture";
 import { join } from "node:path";
 import { registerCoreTools } from "../.opencode/plugins/graphhopper/tools-core";
 import { registerOpsTools, truncateWithMarker } from "../.opencode/plugins/graphhopper/tools-ops";
+import { recordVerifierVerdict } from "./verdict-record";
 import { readHandoff, handoffPath } from "./handoff";
 import { resumeGoal } from "./state";
 import { formatScoreboard } from "./scoreboard-format";
@@ -30,7 +31,6 @@ import {
   buildLineage,
   computeDiffHash,
   pauseGoal,
-  recordAttempt,
   recordEvent,
   planPath,
   readTodos,
@@ -63,11 +63,11 @@ function tools(root: string, ctx: unknown = {}): Map<string, ToolDef> {
     },
   };
   // ctx は status/intent capture で session API を触る場合だけ差し替える
-  registerCoreTools(editor as never, { ctx: ctx as never, root }, { legacy: true });
+  registerCoreTools(editor as never, { ctx: ctx as never, root });
   return map;
 }
 
-/** verifier_set の前提（今の diff の計画）を直接置く。stash 指紋と計画の指紋を合わせる */
+/** 記録の前提（今の diff の計画）を直接置く。stash 指紋と計画の指紋を合わせる */
 async function seedPlan(root: string, ids: string[] = ["agreement"]): Promise<void> {
   const st = await import("./state");
   const { $ } = await import("bun");
@@ -86,13 +86,36 @@ async function seedPlan(root: string, ids: string[] = ["agreement"]): Promise<vo
   });
 }
 
-/** ops 系（verifier_set / usability_set / invoke など）を fake editor で登録する */
+/** 判定の記録（旧 verifier_set の足場。本体は recordVerifierVerdict） */
+async function verifierSet(
+  root: string,
+  args: { results: unknown[]; reason?: string },
+): Promise<{ output: Record<string, unknown>; content: string }> {
+  const st = await import("./state");
+  const { $ } = await import("bun");
+  const r = await recordVerifierVerdict($, root, st.getActive(root), args.results as never, {
+    reason: args.reason,
+  });
+  return {
+    output: {
+      level: r.level,
+      target: r.target,
+      lens: r.lens,
+      next: r.next,
+      paused: r.paused,
+      verify_drift_count: r.verify_drift_count,
+    },
+    content: r.text,
+  };
+}
+
+/** ops 系（usability_set / invoke など）を fake editor で登録する */
 function opsTools(root: string, ctx: unknown = {}): Map<string, ToolDef> {
   const map = new Map<string, ToolDef>();
   registerOpsTools({ add: (t: Record<string, unknown>) => void map.set(t.name as string, t as unknown as ToolDef) } as never, {
     ctx: ctx as never,
     root,
-  }, { legacy: true });
+  });
   return map;
 }
 
@@ -142,12 +165,7 @@ describe("plugin tool: usability ゲート（design g-mwfltxyt）", () => {
     // git の diff は untracked を拾わないため index に載せる（実運用は jj なので不要）
     await $`git -C ${root} add -A`.quiet();
     await seedPlan(root);
-    await opsTools(root)
-      .get("graphhopper_verifier_set")!
-      .execute(
-        { results: [{ lens: "agreement", level: "clean" }], reason: "ok" },
-        { sessionID: "s1" },
-      );
+    await verifierSet(root, { results: [{ lens: "agreement", level: "clean" }], reason: "ok" });
 
     const goal = tools(root).get("graphhopper_goal");
     expect(textOf(await goal!.execute({ action: "complete" }, { sessionID: "s1" }))).toContain(
@@ -180,12 +198,7 @@ describe("plugin tool: usability ゲートの force 迂回（design g-mwfltxyt�
     await Bun.write(`${root}/skills/x/SKILL.md`, "# rule\n");
     await $`git -C ${root} add -A`.quiet();
     await seedPlan(root);
-    await opsTools(root)
-      .get("graphhopper_verifier_set")!
-      .execute(
-        { results: [{ lens: "agreement", level: "clean" }], reason: "ok" },
-        { sessionID: "s1" },
-      );
+    await verifierSet(root, { results: [{ lens: "agreement", level: "clean" }], reason: "ok" });
 
     const goal = tools(root).get("graphhopper_goal");
     expect(
@@ -391,7 +404,7 @@ describe("diff ゲート: .graphhopper/ を追跡した repo でも complete で
     return root;
   }
 
-  test("diff_stash → verifier_set → complete が force なしで通る", async () => {
+  test("diff_stash → 記録 → complete が force なしで通る", async () => {
     const root = await trackedGhRoot();
     startGoal(root, "tracked", "s1");
     writeFileSync(join(root, "src", "a.ts"), "x\ny\n");
@@ -407,10 +420,7 @@ describe("diff ゲート: .graphhopper/ を追跡した repo でも complete で
         results: [],
       });
     }
-    await m.get("graphhopper_verifier_set")!.execute(
-      { results: [{ lens: "agreement", level: "clean" }], reason: "ok" },
-      { sessionID: "s1" },
-    );
+    await verifierSet(root, { results: [{ lens: "agreement", level: "clean" }], reason: "ok" });
     const out = await tools(root)
       .get("graphhopper_goal")!
       .execute({ action: "complete" }, { sessionID: "s1" });
@@ -718,9 +728,9 @@ describe("plugin: invoke / scoreboard", () => {
       expect(log).toContain("最大 90 秒");
       const { readHistory } = await import("./state");
       const ev = readHistory(dir).find((h) => (h as { type: string }).type === "invoke") as
-        | { timed_out: boolean; salvage?: boolean; restart?: boolean }
+        | { timed_out: boolean; salvage?: boolean }
         | undefined;
-      expect(ev).toMatchObject({ timed_out: true, salvage: true, restart: false });
+      expect(ev).toMatchObject({ timed_out: true, salvage: true });
     } finally {
       if (prev === undefined) delete process.env["GH_OPENCODE_BIN"];
       else process.env["GH_OPENCODE_BIN"] = prev;
@@ -958,18 +968,12 @@ describe("plugin: 構造化 return（design g-mwiocibp 判断1・5）", () => {
     ).rejects.toThrow(/hash取得失敗/);
   });
 
-  test("verifier_set は空 results を throw し、clean は output.level=clean", async () => {
+  test("記録は空 results を throw し、clean は level=clean を返す", async () => {
     const root = tmpRoot();
     startGoal(root, "vs", "s1");
-    const m = opsTools(root);
-    const t = m.get("graphhopper_verifier_set")!;
     await seedPlan(root);
-    await expect(t.execute({ results: [], reason: "x" }, { sessionID: "s1" })).rejects.toThrow(
-      /results が空です/,
-    );
-    const r = outOf(
-      await t.execute({ results: [{ lens: "agreement", level: "clean" }], reason: "ok" }, { sessionID: "s1" }),
-    );
+    await expect(verifierSet(root, { results: [], reason: "x" })).rejects.toThrow(/results が空です/);
+    const r = outOf(await verifierSet(root, { results: [{ lens: "agreement", level: "clean" }], reason: "ok" }));
     expect(r.output["level"]).toBe("clean");
     expect(r.output["target"]).toBeUndefined();
     expect(r.output["lens"]).toEqual(["agreement"]);
@@ -977,15 +981,14 @@ describe("plugin: 構造化 return（design g-mwiocibp 判断1・5）", () => {
   });
 
 
-  test("verifier_set の summary が history の angles に残る", async () => {
+  test("記録の summary が history の angles に残る", async () => {
     const root = tmpRoot();
     startGoal(root, "sum", "s1");
     await seedPlan(root, ["wiring"]);
-    const t = opsTools(root).get("graphhopper_verifier_set")!;
-    await t.execute(
-      { results: [{ lens: "wiring", level: "clean", summary: "配線は通っている" }], reason: "ok" },
-      { sessionID: "s1" },
-    );
+    await verifierSet(root, {
+      results: [{ lens: "wiring", level: "clean", summary: "配線は通っている" }],
+      reason: "ok",
+    });
     const { readHistory } = await import("./state");
     const ev = readHistory(root).filter((e) => e.type === "verifier_verdict").pop() as
       | { angles?: { lens: string; summary?: string }[] }
@@ -993,44 +996,21 @@ describe("plugin: 構造化 return（design g-mwiocibp 判断1・5）", () => {
     expect(ev?.angles?.[0]?.summary).toBe("配線は通っている");
   });
 
-  test("verifier_set の drift は next に検証本文と log の場所を渡す", async () => {
+  test("記録の drift は next に検証本文と log の場所を渡す", async () => {
     const root = tmpRoot();
     const g = startGoal(root, "drift-next", "s1").goal;
     await seedPlan(root, ["siblings"]);
-    const t = opsTools(root).get("graphhopper_verifier_set")!;
     const r = outOf(
-      await t.execute(
-        { results: [{ lens: "siblings", level: "drift", target: "implementing" }], reason: "狭い" },
-        { sessionID: "s1" },
-      ),
+      await verifierSet(root, {
+        results: [{ lens: "siblings", level: "drift", target: "implementing" }],
+        reason: "狭い",
+      }),
     );
     expect(r.output["level"]).toBe("drift");
     const next = String(r.output["next"]);
     expect(next).toContain(`tmp/verify-${g.id}.json`);
     expect(next).toContain(`plans/${g.id}.log.md`);
     expect(next).toContain("implementing");
-  });
-
-  test("router_check は route/angle_slots/simplify を output で返す（polish）", async () => {
-    const root = await gitRootWithDiff(450);
-    const r = outOf(
-      await opsTools(root).get("graphhopper_router_check")!.execute({}, { sessionID: "s1" }),
-    );
-    expect(r.output["route"]).toBe("polish");
-    expect(r.output["angle_slots"]).toBe(4);
-    expect(r.output["simplify"]).toBe(true);
-    expect(typeof r.output["diff_lines"]).toBe("number");
-    expect(r.content).toContain("route: polish");
-  });
-
-  test("router_check は small diff で advisor（枠 2）", async () => {
-    const root = await gitRootWithDiff(3);
-    const r = outOf(
-      await opsTools(root).get("graphhopper_router_check")!.execute({}, { sessionID: "s1" }),
-    );
-    expect(r.output["route"]).toBe("advisor");
-    expect(r.output["angle_slots"]).toBe(2);
-    expect(r.output["simplify"]).toBe(false);
   });
 
   test("diff_stash は path/lines/baseline を output で返す", async () => {
@@ -1189,13 +1169,8 @@ describe("plugin: graphhopper_verify（design g-mwiocibp 判断3・4）", () => 
       expect(r.content).toContain("既定の角度");
       expect(String(r.output["diff_hash"])).toMatch(/^[0-9a-f]{40}$/);
       expect(r.output["level"]).toBe("clean");
-      // 返した results は verifier_set にそのまま通る
-      const vs = outOf(
-        await opsTools(root).get("graphhopper_verifier_set")!.execute(
-          { results, reason: "driftなし" },
-          { sessionID: "s1" },
-        ),
-      );
+      // 返した results は記録にそのまま通る
+      const vs = outOf(await verifierSet(root, { results, reason: "driftなし" }));
       expect(vs.output["level"]).toBe("clean");
     } finally {
       if (prev === undefined) delete process.env["GH_OPENCODE_BIN"];
@@ -1272,7 +1247,7 @@ describe("plugin: graphhopper_verify（design g-mwiocibp 判断3・4）", () => 
     }
   });
 
-  test("severity が verify の results → verifier_set → history まで届く（g-mwmqmg6b 判断5）", async () => {
+  test("severity が verify の results → 記録 → history まで届く（g-mwmqmg6b 判断5）", async () => {
     const dir = tmpRoot();
     const bin = fakeVerifier(
       dir,
@@ -1285,10 +1260,7 @@ describe("plugin: graphhopper_verify（design g-mwiocibp 判断3・4）", () => 
       const r = outOf(await opsTools(root).get("graphhopper_verify")!.execute({ delayMs: 0 }, { sessionID: "s1" }));
       const results = r.output["results"] as { severity?: { should_fix: number } }[];
       expect(results[0]?.severity?.should_fix).toBe(2);
-      await opsTools(root).get("graphhopper_verifier_set")!.execute(
-        { results, reason: "ok" },
-        { sessionID: "s1" },
-      );
+      await verifierSet(root, { results, reason: "ok" });
       const st = await import("./state");
       const sev = st.getActive(root)?.state.last_verifier?.severity;
       expect(sev?.[0]?.counts?.should_fix).toBe(2);
@@ -1540,7 +1512,7 @@ describe("plugin: graphhopper_verify（design g-mwiocibp 判断3・4）", () => 
         expect(prior).toContain("## wiring");
         expect(prior).toContain("本文 wiring");
         expect(prior).toContain("## siblings");
-        await m.get("graphhopper_verifier_set")!.execute({ results, reason: "ok" }, { sessionID: "s1" });
+        await verifierSet(root, { results, reason: "ok" });
       });
     });
   });
@@ -1578,16 +1550,16 @@ describe("plugin: graphhopper_verify（design g-mwiocibp 判断3・4）", () => 
     });
   });
 
-  test("add した角度を lens で外すと、verifier_set は計画の未充足として拒否する", async () => {
+  test("add した角度を lens で外すと、記録は計画の未充足として拒否する", async () => {
     const dir = tmpRoot();
     const { bin } = angleBin(dir, { pick: "wiring" });
     await withBin(bin, async () => {
       const { root } = await readyGoal();
       const r = await verify(root);
       const results = (r.output["results"] as { lens: string }[]).filter((x) => x.lens !== "wiring");
-      await expect(
-        opsTools(root).get("graphhopper_verifier_set")!.execute({ results, reason: "x" }, { sessionID: "s1" }),
-      ).rejects.toThrow(/計画した角度の結果がありません/);
+      await expect(verifierSet(root, { results, reason: "x" })).rejects.toThrow(
+        /計画した角度の結果がありません/,
+      );
     });
   });
 
@@ -1727,19 +1699,10 @@ describe("verify の mode（start / auto / finish）と旧ツールの登録解�
     writeFileSync(join(root, "a.txt"), Array(lines).fill("y").join("\n") + "\n");
     return root;
   }
-  test("本番の登録に router_check と verifier_set は無い（opts.legacy なし）", () => {
-    const map = new Map<string, unknown>();
-    registerOpsTools({ add: (t: Record<string, unknown>) => void map.set(t.name as string, t) } as never, {
-      ctx: {} as never,
-      root: tmpRoot(),
-    });
-    expect(map.has("graphhopper_router_check")).toBe(false);
-    expect(map.has("graphhopper_verifier_set")).toBe(false);
-    expect(map.has("graphhopper_verify")).toBe(true);
-  });
-
-  test("本番の登録に休眠ツール（discover_* / decide / attempt / scoreboard）は無い。legacy では登録される（第4段）", () => {
-    const dormant = [
+  test("削除した legacy ツールは登録されない（互換レイヤーなし）", () => {
+    const gone = [
+      "graphhopper_router_check",
+      "graphhopper_verifier_set",
       "graphhopper_discover_start",
       "graphhopper_discover_tick",
       "graphhopper_discover_clear",
@@ -1747,21 +1710,14 @@ describe("verify の mode（start / auto / finish）と旧ツールの登録解�
       "graphhopper_attempt",
       "graphhopper_scoreboard",
     ];
-    const reg = (legacy: boolean): Set<string> => {
-      const names = new Set<string>();
-      const ed = { add: (t: Record<string, unknown>) => void names.add(t.name as string) } as never;
-      const gh = { ctx: {} as never, root: tmpRoot() };
-      registerCoreTools(ed, gh, { legacy });
-      registerOpsTools(ed, gh, { legacy });
-      return names;
-    };
-    const prod = reg(false);
-    const leg = reg(true);
-    for (const n of dormant) {
-      expect(prod.has(n)).toBe(false);
-      expect(leg.has(n)).toBe(true);
-    }
-    expect(prod.has("graphhopper_health")).toBe(true);
+    const names = new Set<string>();
+    const ed = { add: (t: Record<string, unknown>) => void names.add(t.name as string) } as never;
+    const gh = { ctx: {} as never, root: tmpRoot() };
+    registerCoreTools(ed, gh);
+    registerOpsTools(ed, gh);
+    for (const n of gone) expect(names.has(n)).toBe(false);
+    expect(names.has("graphhopper_health")).toBe(true);
+    expect(names.has("graphhopper_verify")).toBe(true);
   });
 
   test("start は route と diff の path を返し、検証も記録もしない", async () => {
@@ -1876,7 +1832,6 @@ describe("verify: prompt 組み立てと判定の読み取り（純粋層）", (
     const v = await import("./verify");
     expect(v.invokeFailure("error: prompt too long (13000 > 12000)")).toBeTruthy();
     expect(v.invokeFailure("本文\nerror: opencode run exited with code 143\nstderr")).toBeTruthy();
-    expect(v.invokeFailure("\nerror: invoke gave no output for 45s (killed; no first output)")).toBeTruthy();
     // verifier が findings の中で "error:" 行を引用しても判定不能にしない
     expect(v.invokeFailure("finding: src/a.ts:1 で error: を握り潰す\n```json\n{}")).toBeNull();
   });
@@ -1929,25 +1884,6 @@ describe("lineage: history から goal の系譜を復元する", () => {
     expect(l!.gateBlocks).toBe(1);
     expect(l!.editedFiles).toEqual(["src/a.ts"]);
     expect(l!.evalRuns).toEqual({ pass: 1, fail: 1 });
-  });
-});
-
-describe("plugin: graphhopper_discover_tick（loop-until-dry）", () => {
-  test("2 ラウンド連続で新規 0 なら dry で止まる", async () => {
-    const root = tmpRoot();
-    const ops = opsTools(root);
-    await ops.get("graphhopper_discover_start")!.execute({ target: "バグ", scope: "src" });
-    const tick = ops.get("graphhopper_discover_tick")!;
-    const findings = [
-      { title: "f1", severity: "high", confidence: 90, quote: "q" },
-    ];
-    const first = textOf(await tick.execute({ findings }));
-    expect(first).not.toContain("stopped:");
-    // 新規 0 が 2 連続になるまで回す（既見は新規扱いしない）
-    expect(textOf(await tick.execute({ findings }))).not.toContain("stopped:");
-    const third = textOf(await tick.execute({ findings }));
-    expect(third).toContain("stopped: dry");
-    expect(third).toContain("confirmed: 1件");
   });
 });
 
@@ -2286,7 +2222,7 @@ describe("plugin tool: 状態ファイルが読めないとき（g-mwoernih）",
       expect(body).not.toContain("no active goal");
     }
 
-    for (const name of ["graphhopper_router_check", "graphhopper_diff_stash", "graphhopper_diag", "graphhopper_verify"]) {
+    for (const name of ["graphhopper_diff_stash", "graphhopper_diag", "graphhopper_verify"]) {
       let message = "";
       try {
         await ops.get(name)!.execute({}, { sessionID: "s1" });
@@ -2306,41 +2242,11 @@ describe("plugin tool: 状態ファイルが読めないとき（g-mwoernih）",
     expect(out).toContain("no active goal");
     let message = "";
     try {
-      await opsTools(root).get("graphhopper_router_check")!.execute({}, { sessionID: "s1" });
+      await opsTools(root).get("graphhopper_diff_stash")!.execute({}, { sessionID: "s1" });
     } catch (e) {
       message = (e as Error).message;
     }
     expect(message).toBe("no active goal");
-  });
-});
-
-describe("plugin tool: attempt(ok) は eval_cmd 設定中にカウンタを戻さない（g-mwoiwjif）", () => {
-  test("eval_cmd 設定中は fail_streak を維持したまま「戻していない」と返す", async () => {
-    const root = tmpRoot();
-    startGoal(root, "t", "s1");
-    setEvalCmd(root, "make test");
-    recordAttempt(root, false, "");
-    recordAttempt(root, false, "");
-    const out = textOf(
-      await tools(root)
-        .get("graphhopper_attempt")!
-        .execute({ ok: true, note: "直した" }, { sessionID: "s1" }),
-    );
-    expect(out).toContain("戻していない");
-    expect(readState(root).fail_streak).toBe(2);
-  });
-
-  test("eval_cmd が無ければ従来どおりリセットする", async () => {
-    const root = tmpRoot();
-    startGoal(root, "t", "s1");
-    recordAttempt(root, false, "");
-    const out = textOf(
-      await tools(root)
-        .get("graphhopper_attempt")!
-        .execute({ ok: true, note: "直した" }, { sessionID: "s1" }),
-    );
-    expect(out).toContain("fail_streak reset to 0");
-    expect(readState(root).fail_streak).toBe(0);
   });
 });
 
@@ -2351,13 +2257,10 @@ describe("plugin tool: 差し戻しの回数上限（design g-mwoxgpsa）", () =
     lens = "agreement",
   ): Promise<Out> => {
     await seedPlan(root, [lens]);
-    const r = await opsTools(root)
-      .get("graphhopper_verifier_set")!
-      .execute(
-        { results: [{ lens, level: "drift", target: "implementing" }], reason: "指摘" },
-        { sessionID: "s1" },
-      );
-    return r as Out;
+    return (await verifierSet(root, {
+      results: [{ lens, level: "drift", target: "implementing" }],
+      reason: "指摘",
+    })) as Out;
   };
 
   test("3 回目の drift で goal を pause し、角度ごとの回数と選択肢を返す", async () => {
@@ -2418,12 +2321,10 @@ describe("plugin tool: 差し戻しの回数上限（design g-mwoxgpsa）", () =
     startGoal(root, "t", "s1");
     await driftOnce(root);
     await seedPlan(root);
-    const clean = (await opsTools(root)
-      .get("graphhopper_verifier_set")!
-      .execute(
-        { results: [{ lens: "agreement", level: "clean" }], reason: "ok" },
-        { sessionID: "s1" },
-      )) as Out;
+    const clean = (await verifierSet(root, {
+      results: [{ lens: "agreement", level: "clean" }],
+      reason: "ok",
+    })) as Out;
     expect(clean.output["paused"]).toBe(false);
     expect(clean.output["verify_drift_count"]).toBe(1);
   });
@@ -2442,51 +2343,30 @@ describe("plugin tool: 差し戻しの回数上限（design g-mwoxgpsa）", () =
   });
 });
 
-describe("plugin tool: giveUp も停止回数に数え、resume に注意を出す（design g-mwokteud）", () => {
-  test("attempt の連続失敗で止まると loop_stop_count が増え、resume が注意を返す", async () => {
+
+
+describe("自己申告経路と停止回数（旧 attempt ツール削除の置き換え）", () => {
+  test("eval_cmd 設定中の ok は fail_streak を戻さない（recordAttempt 直）", async () => {
     const root = tmpRoot();
     startGoal(root, "t", "s1");
-    const attempt = tools(root).get("graphhopper_attempt")!;
-    for (let i = 0; i < 6; i++) {
-      await attempt.execute({ ok: false, note: `try ${i}` }, { sessionID: "s1" });
-    }
-    const stopped = readState(root);
-    expect(stopped.loop_stop_count).toBe(1);
-    expect(stopped.guard.stuck_key).not.toBeNull();
-
-    const out = textOf(
-      await tools(root)
-        .get("graphhopper_goal")!
-        .execute({ action: "resume" }, { sessionID: "s1" }),
-    );
-    expect(out).toContain("resumed");
-    expect(out).toContain("同じ状態のまま resume");
+    setEvalCmd(root, "make test");
+    const st = await import("./state");
+    st.recordAttempt(root, false, "", { selfReported: true });
+    st.recordAttempt(root, false, "", { selfReported: true });
+    const r = st.recordAttempt(root, true, "直した", { selfReported: true });
+    expect(r.kept_progress).toBe(true);
+    expect(readState(root).fail_streak).toBe(2);
   });
 
-  test("連続失敗の停止が loop_stop_max に達すると resume が拒否され、force で戻れる", async () => {
+  test("停止回数が上限に達すると goal resume が拒否され、force で戻れる", async () => {
     const root = tmpRoot();
     startGoal(root, "t", "s1");
-    const attempt = tools(root).get("graphhopper_attempt")!;
+    const st = await import("./state");
+    for (let i = 0; i < 3; i++) st.stopLoopByPause(root);
     const goal = tools(root).get("graphhopper_goal")!;
-    const failUntilPaused = async (): Promise<void> => {
-      for (let i = 0; i < 6; i++) {
-        await attempt.execute({ ok: false, note: `try ${i}` }, { sessionID: "s1" });
-      }
-    };
-    await failUntilPaused();
-    await goal.execute({ action: "resume", force: true }, { sessionID: "s1" });
-    await failUntilPaused();
-    await goal.execute({ action: "resume", force: true }, { sessionID: "s1" });
-    await failUntilPaused();
-    expect(readState(root).loop_stop_count).toBe(3);
-
     const refused = textOf(await goal.execute({ action: "resume" }, { sessionID: "s1" }));
     expect(refused).not.toContain("resumed");
-    const { readGoals } = await import("./state");
-    expect(readGoals(root).goals[0].status).toBe("paused");
-
     const forced = textOf(await goal.execute({ action: "resume", force: true }, { sessionID: "s1" }));
     expect(forced).toContain("resumed");
-    expect(readState(root).guard.stuck_key).toBeNull(); // force は印も消す
   });
 });

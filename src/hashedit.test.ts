@@ -431,7 +431,7 @@ describe("subagent read-only guard (v2 permissions)", () => {
     // verifier/oracle/researcher には lsp deny が無い
     const vRules = buildPermissions(GRAPHHOPPER_AGENTS["graphhopper-verifier"]!, "graphhopper-verifier");
     expect(vRules.find((r) => r.action === "lsp_hover")).toBeUndefined();
-    // jevは削除済み（入口判定はgraphhopper_decide toolに移管）
+    // jevは削除済み（入口判定の手動 tool も削除済み）
     expect(GRAPHHOPPER_AGENTS["graphhopper-jev"]).toBeUndefined();
   });
 });

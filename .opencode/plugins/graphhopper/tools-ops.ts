@@ -1,9 +1,4 @@
-/**
- * graphhopper v2 plugin: ops tools (diff_stash/verify/usability_set/
- * hash/edit/handoff/invoke。休眠の discover_* / scoreboard は legacy 登録のみ)。
- * v1 src/index.ts の同名 tool execute 本体を v2 形に移植。
- * handoff の候補列挙は known-sessions sidecar を使う (H2。session.list は v2 plugin API に無い)。
- */
+/** graphhopper v2 plugin: ops tools (diff_stash/verify/usability_set/hash/edit/handoff/invoke)。 */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { $ } from "bun";
@@ -20,7 +15,6 @@ import * as handoff from "../../../src/handoff";
 import { CHECKS_PATH, checkEntries, matchChecks, parseChecks } from "../../../src/checks";
 import { ANGLE_TIMEOUT_MS, invokeStructured, resolveModel } from "../../../src/invoke";
 import { rubricStatus } from "../../../src/verify";
-import { formatScoreboard } from "../../../src/scoreboard-format";
 import { catalogPolicyWarning } from "../../../src/bake";
 import { buildAnglePrompt, extractJsonBlock, invokeFailure, parseLensVerdict } from "../../../src/verify";
 import { recordVerifierVerdict } from "../../../src/verdict-record";
@@ -82,13 +76,8 @@ export function truncateWithMarker(body: string, max = VERIFIER_BODY_MAX): strin
 export function registerOpsTools(
   editor: { add(tool: Record<string, unknown>): void },
   gh: Gh,
-  /** legacy: 旧ツール（router_check / verifier_set / discover_* / scoreboard）も登録する。本番は登録しない（verify・health に吸収済み／休眠）。テスト用 */
-  opts: { legacy?: boolean } = {},
 ): void {
   const { root } = gh;
-  const legacyAdd = (t: Record<string, unknown>): void => {
-    if (opts.legacy) editor.add(t);
-  };
 
   /* diag と diff_stash の本体（tool と verify の内部呼び出しで共有）。
    * verify は指紋が無ければ自分で用意し、呼び出し回数を減らす */
@@ -170,115 +159,7 @@ export function registerOpsTools(
     },
   });
 
-  legacyAdd({
-    name: "graphhopper_router_check",
-    description:
-      "diffサイズを機械測定してrouteを決める（advisor=小diff / polish=大diff: simplify を先に実行。verifier の角度は graphhopper_verify が選ぶ）。implementing完了時に1回呼ぶ。返り値の angle_slots / simplify に従って refs/verifier.md のレシピを実行する（散文は読まなくてよい）。self-graded完了防止のため、advisorでも第三者チェック（verifier）は省略できない",
-    input: S.obj({}, []),
-    output: S.obj(
-      {
-        route: S.enumOf(["advisor", "polish"]),
-        diff_lines: S.num("実効diffの行数（初期dirty除外）"),
-        threshold: S.num("route判定の閾値"),
-        angle_slots: S.num("選ぶ役が選ぶ角度の枠の数（agreement は別。graphhopper_verify が計画を作る）"),
-        simplify: S.bool("simplify を先に実行するか（route=polish のみ true）"),
-        deep: S.bool("RISK_PATHS に触れたか（参考情報）"),
-        deep_reason: S.optStr("deep=true の理由（触れたriskファイル）"),
-        next: S.str("次にやること（1行）"),
-      },
-      ["route", "diff_lines", "threshold", "angle_slots", "simplify", "deep", "next"],
-    ),
-    execute: async () => {
-      const r = await routeCheckOnce();
-      const next = r.simplify
-        ? "verify({mode:\"start\"}) → simplify → verify({mode:\"finish\"})"
-        : "verify({}) で検証から記録まで";
-      return structured(
-        {
-          route: r.route,
-          diff_lines: r.diffLines,
-          threshold: r.threshold,
-          angle_slots: r.slots,
-          simplify: r.simplify,
-          deep: r.deep,
-          ...(r.deepReason ? { deep_reason: r.deepReason } : {}),
-          next,
-        },
-        [
-          `route: ${r.route} (${r.diffLines} lines, threshold ${r.threshold})`,
-          `angle_slots: ${r.slots}${r.simplify ? " / simplify: yes" : ""}`,
-        ].join("\n"),
-      );
-    },
-  });
 
-  legacyAdd({
-    name: "graphhopper_verifier_set",
-    description:
-      'verifier結果を記録する（互換用。通常は graphhopper_verify を使う。併用すると二重記録になり drift 回数が水増しされるので、単独で使うときだけ results を渡す）。resultsを渡すとlevel/targetは機械集約される（drift かつ target=implementing なら implementing に巻き戻し可能。target=design/requirementsは人間のhand-back待ち）。self-graded完了防止のため、resultsが空（=verifierを一度も呼んでいない）場合はエラーになる。drift を記録するたびに回数を数え、上限（verify_drift_max・既定3）に達したら goal を pause して paused=true を返す（止まってユーザーに聞く）。キーは results[].lens / results[].level / results[].summary / results[].target / results[].model / results[].severity / results[].prior / reason / model のみ',
-    input: S.obj(
-      {
-        results: S.arrOf(
-          S.obj(
-            {
-              lens: S.str("角度の id（graphhopper_verify の results の lens）"),
-              level: S.enumOf(["clean", "drift"]),
-              summary: S.optStr("この角度の判定の要約（1〜2文）。history に残り、完了後の監査に使う"),
-              target: S.enumOf(["implementing", "design", "requirements"], "drift時の巻き戻し先（level=drift なら必須）。clean時は不要"),
-              model: S.optStr("このlensを実行したモデル（deep時の上位モデル等。省略時はトップレベルmodel→config既定）"),
-              prior: {
-                type: "object",
-                description: "前回の指摘の判定（持ち越した角度のみ）。{valid,invalid,unresolved}",
-              },
-              severity: {
-                type: "object",
-                description:
-                  "重要度の件数（任意）。{must_fix,should_fix,nit,pre_existing}。判定は変えない観測値。数えられないなら省略（未申告）し、0 と書かない",
-              },
-            },
-            ["lens", "level"],
-          ),
-          "graphhopper_verify が返した各角度の結果。今の diff の計画の角度を全部含むこと（足りなければ拒否）。level/targetの最終決定は機械集約（aggregateVerdicts）で行う",
-        ),
-        reason: S.str("集約結果の要約（1〜3文。監査証跡のため必須）。採用基準自体は機械集約される"),
-        model: S.optStr("判定を実行したモデル（例: x/provider-model。省略時はconfig既定で補完。成績表の帰属に使う）"),
-      },
-      ["results", "reason"],
-    ),
-    output: S.obj(
-      {
-        level: S.enumOf(["clean", "drift"], "機械集約された最終判定"),
-        target: S.enumOf(["implementing", "design", "requirements"], "drift時の巻き戻し先（clean時は省略）"),
-        lens: S.arrOf(S.str("lens名"), "記録した lens"),
-        next: S.str("次にやること（1行）"),
-        paused: S.bool("差し戻しの上限に達して goal を pause したか"),
-        verify_drift_count: S.num("この goal で drift と判定した回数（resume で 0 に戻る）"),
-      },
-      ["level", "lens", "next", "paused", "verify_drift_count"],
-    ),
-    execute: async (input: unknown) => {
-      const args = input as {
-        results: state.VerifierResult[];
-        reason: string;
-        model?: string;
-      };
-      const recorded = await recordVerifierVerdict($, root, state.getActive(root), args.results ?? [], {
-        reason: args.reason,
-        model: args.model,
-      });
-      return structured(
-        {
-          level: recorded.level,
-          ...(recorded.target ? { target: recorded.target } : {}),
-          lens: recorded.lens,
-          next: recorded.next,
-          paused: recorded.paused,
-          verify_drift_count: recorded.verify_drift_count,
-        },
-        recorded.text,
-      );
-    },
-  });
 
   editor.add({
     name: "graphhopper_usability_set",
@@ -869,79 +750,8 @@ export function registerOpsTools(
     },
   });
 
-  legacyAdd({
-    name: "graphhopper_discover_start",
-    description:
-      "loop-until-dry探索を開始する。件数が事前に分からない探索タスク（バグ探し・セキュリティ監査・網羅的レビュー）に使う。phase graphには影響しない",
-    input: S.obj(
-      {
-        target: S.str("何を探すか（例: 認証チェック漏れ、エラー握り潰し、境界値バグ）"),
-        scope: S.str("どこを探すか（パスglob、モジュール名）"),
-      },
-      ["target", "scope"],
-    ),
-    execute: async (input: unknown) => {
-      const args = input as { target: string; scope: string };
-      const active = state.getActive(root);
-      const s = state.startDiscover(root, args.target, args.scope, active?.goal.id ?? null);
-      return text(
-        [
-          `discover started: target="${s.target}" scope="${s.scope}"`,
-          "次: task(subagent_type: 'graphhopper-researcher') を broad-scan/semantic-read/edge-case の3lensで並列に呼び、",
-          "結果を graphhopper_discover_tick に渡す。stopped_reasonがnullの間、繰り返す。",
-        ].join("\n"),
-      );
-    },
-  });
 
-  legacyAdd({
-    name: "graphhopper_discover_tick",
-    description:
-      "1ラウンド分のfindingsを渡し、既見全体（reject/未採用も含む）に対してdedupeする。round cap（既定8）とdry判定（2連続新規0で停止）をここで機械的に強制する",
-    input: S.obj(
-      {
-        findings: S.arrOf(
-          S.obj(
-            {
-              title: S.str(""),
-              severity: S.enumOf(["critical", "high", "medium", "low"]),
-              confidence: S.num(""),
-              quote: S.str(""),
-            },
-            ["title", "severity", "confidence", "quote"],
-          ),
-          "このラウンドで見つかった全件（新規・既知問わず。tool側でdedupeする）",
-        ),
-      },
-      ["findings"],
-    ),
-    execute: async (input: unknown) => {
-      const args = input as {
-        findings: { title: string; severity: "critical" | "high" | "medium" | "low"; confidence: number; quote: string }[];
-      };
-      const s = state.tickDiscover(root, args.findings);
-      if (s.stopped_reason) {
-        return text(
-          [
-            `stopped: ${s.stopped_reason} (round ${s.round}, ${s.stopped_reason === "max_rounds" ? "上限で打ち切り" : "自然に尽きた"})`,
-            `confirmed: ${s.confirmed.length}件`,
-            JSON.stringify(s.confirmed, null, 2),
-          ].join("\n"),
-        );
-      }
-      return text(`round ${s.round} 完了。dry_streak=${s.dry_streak}, seen=${s.seen.length}件。次のラウンドへ`);
-    },
-  });
 
-  legacyAdd({
-    name: "graphhopper_discover_clear",
-    description: "discoverセッションをクリアする",
-    input: S.obj({}, []),
-    execute: async () => {
-      state.clearDiscover(root);
-      return text("cleared");
-    },
-  });
 
   editor.add({
     name: "graphhopper_handoff",
@@ -1253,13 +1063,6 @@ export function registerOpsTools(
     },
   });
 
-  legacyAdd({
-    name: "graphhopper_scoreboard",
-    description:
-      "評価機能（成績表）: モデル×役割の成績表（verdict集計）とgoal転帰（巻き戻し・eval・採点）。マッピング判断の素材",
-    input: S.obj({}, []),
-    execute: async () => text(formatScoreboard(state.buildScoreboard(root))),
-  });
 
   editor.add({
     name: "graphhopper_invoke",
@@ -1309,7 +1112,6 @@ export function registerOpsTools(
             timed_out: !!r.timedOut,
             cancelled: !!r.cancelled,
             salvage: !!r.salvaged,
-            restart: false,
             elapsed_ms: r.elapsedMs,
           });
         } catch {

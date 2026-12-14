@@ -64,7 +64,7 @@ return { stop: "clean", summaries: v.summaries, completed };
 2. `stop: "simplify"` で止まったら（route=polish の大diff）提案を適用する（下の「simplify の適用」。ここで編集するのでバッチが切れる）
 3. 適用後は `recipe: tail` だけを実行する
 
-`verify` は計画（今の diff の角度の組）を保存し、同じ diff 指紋のあいだは保存済みの結果と合成する。`lens` で一部だけ再実行（`tools.graphhopper_verify({ lens: ["wiring"] })`。計画に無い id はエラー）、`add` で角度を足せる。記録は `verify` が行う（`verifier_set` / `router_check` は登録しない）。追い検証が走ると `v.results` に `siblings` が入る。
+`verify` は計画（今の diff の角度の組）を保存し、同じ diff 指紋のあいだは保存済みの結果と合成する。`lens` で一部だけ再実行（`tools.graphhopper_verify({ lens: ["wiring"] })`。計画に無い id はエラー）、`add` で角度を足せる。記録は `verify` が行う（旧 `verifier_set` / `router_check` は削除済み）。追い検証が走ると `v.results` に `siblings` が入る。
 
 **順序（ルール文書を変えた goal）**: `AGENTS.md`・`skills/**.md`・`src/agents.ts` を変えた goal は、`recipe: tail` の**前に** usability を済ませる（usability で文書を直すと差分が変わるため、tail は最終版で 1 回だけ）。
 

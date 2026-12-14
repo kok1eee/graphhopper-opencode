@@ -1,27 +1,15 @@
-/**
- * graphhopper v2 plugin: core loop tools (goal/status/phase/decide/
- * set_eval/attempt)。
- * v1 src/index.ts の同名 tool execute 本体を v2 形 (JSON Schema＋{content}) に移植。
- */
+/** graphhopper v2 plugin: core loop tools (goal/status/phase/health/todo/set_eval)。 */
 import { $ } from "bun";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   checkPhaseMove,
   PHASE_ACTION,
-  EVAL_MANAGED_NOTE,
   formatUsabilityLine,
-  ORACLE_ASK,
   policyDocsChanged,
   usabilityGateRefusal,
 } from "../../../src/gate";
-import {
-  DIFFICULTY_CONFIDENCE_FLOOR,
-  decideDifficulty,
-  decideRoute,
-  formatDecisionNextStep,
-  formatDecisionSummary,
-} from "../../../src/decision";
+import { DIFFICULTY_CONFIDENCE_FLOOR, decideDifficulty } from "../../../src/decision";
 import { finishCascade, maybeRequestCheckpoint, syncCascade } from "./cascade";
 import { appendDesigningTurns, formatIntentLine, renderIntent } from "../../../src/intent";
 import { catalogPolicyWarning } from "../../../src/bake";
@@ -141,13 +129,8 @@ async function builtinGoalRefusal(
 export function registerCoreTools(
   editor: { add(tool: Record<string, unknown>): void },
   gh: Gh,
-  /** legacy: 休眠ツール（decide / attempt）も登録する。本番は登録しない（第4段）。テスト用 */
-  opts: { legacy?: boolean } = {},
 ): void {
   const { root } = gh;
-  const legacyAdd = (t: Record<string, unknown>): void => {
-    if (opts.legacy) editor.add(t);
-  };
   /* 「goal なし」と「状態ファイルが読めない」を混同しない（g-mwoernih 決めたこと4） */
   const noActiveText = (fallback = "no active goal"): string =>
     state.unreadableStateNotice(root) ?? fallback;
@@ -612,25 +595,6 @@ export function registerCoreTools(
     },
   });
 
-  legacyAdd({
-    name: "graphhopper_decide",
-    description: "d1 decision-modelで入口routeを判定する（手動専用。自動の入口判定は 2026-12-03 に廃止した）。requestを渡すとroute＋confidenceを返す。stateは書かない",
-    input: S.obj({ request: S.str("これからやる内容のテキスト") }, ["request"]),
-    execute: async (input: unknown, context: unknown) => {
-      const args = input as { request: string };
-      const r = await decideRoute(args.request, fetch, {
-        root,
-        /* 手動判定もセッションに紐付ける（decisions.jsonl の sessionID を残す） */
-        sessionID: sess(gh, context as Ctx) || null,
-      });
-      return text(
-        [
-          ...formatDecisionSummary(r),
-          formatDecisionNextStep(r),
-        ].join("\n"),
-      );
-    },
-  });
 
   editor.add({
     name: "graphhopper_set_eval",
@@ -653,85 +617,4 @@ export function registerCoreTools(
     },
   });
 
-  legacyAdd({
-    name: "graphhopper_attempt",
-    description:
-      "implementingでの実装試行の成否を記録する（graphhopper_set_evalでeval_cmdを設定していない場合の自己申告フォールバック。eval_cmd設定済みなら自動実行されるのでこのツールは不要）。連続失敗がstuck_threshold（既定2）に達したら escalate=true を返し、graphhopper_invoke(agent: 'graphhopper-oracle') での相談を促す。okな試行やphase遷移でfail_streakはリセットされる（eval_cmd設定中はokでも戻さない。合否はevalが決める）。連続失敗がmax_eval_fails（既定6）に達するとgoalがpauseする（自動停止の回数に数える。何も変えずにresumeすると1ターンでまた止まる）",
-    input: S.obj(
-      {
-        ok: { type: "boolean", description: "この試行は成功したか（テストが通った・目的の変更が完了した等）" },
-        note: S.str("何を試して何が起きたか（失敗時はoracleに渡る文脈になる）"),
-      },
-      ["ok", "note"],
-    ),
-    execute: async (input: unknown) => {
-      const args = input as { ok: boolean; note: string };
-      const active = state.getActive(root);
-      if (!active) return text(noActiveText("error: no active goal"));
-      const r = state.recordAttempt(root, args.ok, args.note, { selfReported: true });
-      const managed = !args.ok && active.state.eval_cmd ? `\n${EVAL_MANAGED_NOTE}` : "";
-      const attemptCascade = !args.ok ? await syncCascade(gh) : null;
-      const cascadeNote =
-        attemptCascade && state.readConfig(root).cascade.enabled
-          ? `${attemptCascade}（注: 判定nodeの子セッションは quality マップで昇格モデルに切替）`
-          : attemptCascade;
-      if (args.ok) {
-        return text(
-          r.kept_progress
-            ? "attempt recorded: ok（eval_cmd 設定中のため fail_streak・停滞カウンタは戻していない。合否は eval が決める）"
-            : "attempt recorded: ok (fail_streak reset to 0)",
-        );
-      }
-      if (r.giveUp) {
-        /* 停止回数（loop_stop_max）に数え、resume 後の初回判定用に進捗キーを残す（design g-mwokteud）。
-         * loop_stopped は出さない（eval_gave_up と二重になる） */
-        const stuckKey = active.goal.id
-          ? await state.measureProgressKey($, root, active.goal.id, state.readState(root))
-          : null;
-        const paused = state.stopLoopByPause(root, { stuckKey, silent: true });
-        if (paused) {
-          state.recordEvent(root, { type: "eval_gave_up", goal: paused.goal.id, fail_streak: r.fail_streak });
-        }
-        return text(
-          [
-            `attempt recorded: fail (fail_streak=${r.fail_streak})`,
-            `giveUp: true — 連続失敗が上限に達したため goal を pause した。修正して graphhopper_goal(action: 'resume') で再開せよ（fail_streak は 0 に戻る）。`,
-            "同じ状態のまま resume すると 1 ターンでまた止まる（差分か eval の結果を変えること）。",
-            managed,
-            cascadeNote,
-          ]
-            .filter(Boolean)
-            .join("\n"),
-        );
-      }
-      if (r.escalate) {
-        return text(
-          [
-            `attempt recorded: fail (fail_streak=${r.fail_streak})`,
-            "escalate: true",
-            `次: ${ORACLE_ASK}`,
-            managed,
-            cascadeNote,
-          ]
-            .filter(Boolean)
-            .join("\n"),
-        );
-      }
-      const stuck = state.checkStuck(root);
-      if (stuck.escalate && state.noteStuckNotified(root, stuck.reasons)) {
-        return text(
-          [
-            `attempt recorded: fail (fail_streak=${r.fail_streak})`,
-            `escalate: true (stuck: ${stuck.reasons.join(", ")})`,
-            `次: ${ORACLE_ASK}`,
-            managed,
-            cascadeNote,
-          ]
-            .filter(Boolean)
-            .join("\n"),
-        );
-      }
-      return text(`attempt recorded: fail (fail_streak=${r.fail_streak})\nescalate: false${managed}`);
-    },
-  });
 }

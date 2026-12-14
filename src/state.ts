@@ -829,8 +829,6 @@ export type HistoryEvent =
       cancelled: boolean;
       /** 時間切れのあと同じセッションから答えを回収できたか */
       salvage?: boolean;
-      /** 旧: 無応答で打ち切ったあと別モデルでやり直したか（その機構は削除。過去の履歴用で、新規は常に false） */
-      restart?: boolean;
       /** 実測の所要ミリ秒（較正用） */
       elapsed_ms?: number;
     }
@@ -3603,7 +3601,7 @@ export function recordAttempt(
   const keepProgress = ok && opts?.selfReported === true && !!state.eval_cmd;
   const fail_streak = ok ? (keepProgress ? state.fail_streak : 0) : state.fail_streak + 1;
   // ok は進展の証拠: edit 堂々巡り・diff 停滞もリセットする
-  // （idle の eval 経路と attempt(ok) 自己申告経路の両方に効く）
+  // （idle の eval 経路に効く。自己申告経路はテストのみ）
   writeState(root, {
     ...state,
     fail_streak,
