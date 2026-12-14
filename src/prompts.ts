@@ -1,16 +1,8 @@
-/**
- * prompts — verifier 角度 verify の共通ルール（純粋層）。
- *
- * 背景: verifier の呼び出しは lens 指示文・渡し物の path・出力契約をメインが毎回
- * 手書きしていた。手書きは path の渡し忘れを招くため、ここに固定して
- * src/verify.ts（buildAnglePrompt）から使う。reviewer の役割定義は src/agents.ts の
- * system が正で、ここは verifier lens の文面だけを持つ。
- */
+/** verifier 角度の共通ルール（純粋層）。role 定義は src/agents.ts、ここは lens の文面だけ。 */
 import * as state from "./state";
 import { formatTodoList } from "./todos";
 
-/* 言語版ガード（verifier 共通）。PEP 758 系の誤検知を止める。
- * SKILL.md の同名ルールと一対で維持すること。 */
+/* 言語版ガード（PEP 758 などの誤検知防止） */
 export const VERSION_GUARD_RULE = [
   "言語版ガード: 構文・API の指摘前に requires-python / .python-version / toolchain の版を必ず確認する。",
   "Python 3.14+ では PEP 758 により括弧なし except（except A, B:）は有効な構文。版が 3.14+ なら誤検知として扱い、指摘しない（警告が出る場合のみ言及）。",
@@ -36,20 +28,12 @@ export const VERIFIER_EVIDENCE_RULE =
 /* verifier調査効率則（graft-first＋診断添付）。全角度共通。
  * SKILL.md polish節・agents.ts verifier promptと一対で維持すること */
 export const VERIFIER_EFFICIENCY_RULE = [
-  "調査効率則: 周辺コード探索は graft MCP / ast-grep / rg を優先し、ファイル横断の漁り読みをしない。",
-  "Readはdiff本体＋graft/diffが指した関数・テスト単位のみ。graft未構築時は従来Readへフォールバックする。",
-  "全文catして数える（cat | wc等）・同一範囲の再読は禁止。行特定はgrep/graftで行い、Readは1範囲1回。",
-  "型・lint診断は自分で実行しない（診断系コマンドはbash deny）。main添付の診断ファイル（.graphhopper/tmp/diag-<goal>.txt）をReadして証拠に使え。添付が無ければ「診断未実行（理由）」を明記し、診断不在を clean の根拠にしない。",
-  "ただし診断クリーン≠driftなし（挙動 drift は診断に出ない）。",
+  "調査効率則: 意味・構造は graft MCP → 絞れなければ ast-grep、リテラルは path を指定した rg で探す（ファイル横断の漁り読みをしない）。Read は diff 本体＋指摘対象の関数・テスト単位のみ。graft 未構築なら従来の Read。全文 cat で数える・同一範囲の再読はしない。",
+  "型・lint 診断は自分で実行しない（bash deny）。main 添付の診断ファイル（.graphhopper/tmp/diag-<goal>.txt）を Read して証拠に使え。無ければ「診断未実行（理由）」と明記し、不在を clean の根拠にしない。診断クリーン≠drift なし。",
 ].join("\n");
 
-/**
- * 進捗タスク一覧（lens に渡す）。
- * 決定記録は designing 終端で不変なので進捗の source of truth は
- * .graphhopper/todos/<goalId>.json のほう。タスク 0 件なら空文字を返す。
- * ストアを読めなかった場合は空文字ではなく「読めなかった」を明示する
- * （タスク無しと区別.Fail-open にして進捗チェックを黙って消さない）。
- */
+/** 進捗タスク一覧（lens に渡す）。source of truth は .graphhopper/todos/。読めないときは
+ * 空文字ではなく「読めなかった」を明示する（fail-open で進捗チェックを消さない）。 */
 export function todoSection(root: string, goalId: string): string {
   const loaded = state.readTodosStatus(root, goalId);
   if (!loaded.valid) {
