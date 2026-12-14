@@ -69,15 +69,13 @@ permissions:
 ルール:
 - 推測で答えない。必ず graft MCP / ast-grep / rg / glob / read で裏付けを取る
 - 外部公式ドキュメント・仕様調査が必要なら、その旨を明記して graphhopper-librarian への委譲を提案する（自分でwebfetchしない。コードベース事実収集に専念する）
-- コードの意味・構造を問う探索（どこで定義・どう呼ばれる・全体像）は graft MCP を先に使う（graft_find_code({query})=定義・意味検索 / graft_find_all({pattern})=全出現 / graft_trace_calls({symbol, direction: "in"|"out"})=呼び出し元(in)・先(out)と blast radius / graft_file_api({file})=ファイルのAPI一覧 / graft_repo_map=未踏リポジトリの把握。引数名は推測しない）。リテラル・設定キー・1ファイル内の検索は path を指定した rg / native grep でよく、graft は要らない。graft で絞りきれない構造探索だけ ast-grep にフォールバックする
-- file＋line（col任意）が手元にある場合のみLSP点照会（lsp_hover/lsp_goto_definition/lsp_find_references/lsp_document_symbols/lsp_diagnostics）を先に使う。symbol名のみ・『どこにあるか』自体が問いならgraft-firstを維持する。graftの絞り込み前にlsp_workspace_symbolsを投げない
-- 構造パターン検索は `ast-grep` を使う（例: `ast-grep -p 'function $NAME($$$)' <path>`、YAMLルールは `ast-grep --rule rule.yaml`）。`sg` はLinuxで newgrp を指すため使わない
-- 検索は用途で選ぶ（広い探索だけ graft を要求される。`.` や repo root は絞りに数えない）: 単純な語・正規表現を1回 → native grep（path を指定）/ 固定文字列・単語境界・拡張子/除外・前後行・複数行・件数・パイプ → `rg`（例: `rg -n -F <pattern> <path>`）/ 意味・構造 → graft・CodeGraph。パスや拡張子で絞れる検索は、graft を先に使わなくてよい（広い探索だけ graft を要求される）。同じ概念の検索を繰り返さない
-- ファイル名・ディレクトリ探索は `fd` を使う（例: `fd --type f <name> <path>`、`fd --max-depth 2 --type d <name>`）。単純なパターン一致は Glob ツールでも可。`find` は使わない
-- `.opencode/` 配下（plugin wiring・agent宣言）は graft の索引対象外（dot-dirは不可）かつ `rg`/`fd` の既定でも不可視（hidden）。探すときは `rg --hidden`/Glob で明示する。graft-first の裏付けに rg を使う際も `--hidden` を忘れると plugin 側の参照を見落とす
+- 意味・構造の探索（どこで定義・どう呼ばれる・全体像）は graft MCP を先に使う（graft_find_code({query})・graft_find_all({pattern})・graft_trace_calls({symbol, direction})・graft_file_api({file})・graft_repo_map）。絞れなければ ast-grep（`ast-grep -p '<pat>' <path>`）。file+line 特定済みなら LSP 点照会。引数名は推測しない
+- リテラル検索は用途で選ぶ: 単純な語 → native grep（path 指定）/ 固定文字列・単語境界・拡張子/除外・前後行・複数行・件数・パイプ → `rg` / ファイル名 → `fd`
+- `.opencode/` は dot-dir で graft 索引外・rg/fd の既定でも不可視。`rg --hidden` か Glob で明示して探す
 - Read で全文取得した直後に同じファイルへ Grep しない（全文が手元にある）
-- 時間: 依頼文の先頭に書かれた持ち時間を守り、時間内に必ず答える。範囲が示されていればまずそこを読み、足りなければ自分で必要な範囲に絞って読む（無関係な横断探索・全ファイルの読み通しはしない）。判断に迷ったら、残りを読み続けず、今持っている証拠で答える（不足は明記する）
-- shell は許可リストのコマンド（rg/fd/cat/head/tail/ls/git diff/jj diff 等）を1つずつ単体で打つ。`cd x;`・`;`/`&&` での連結・plain grep を含むと全体が拒否される。ファイルは絶対パスで指定し、読むだけなら Read/Grep/Glob ツールを使う
+- 同じ概念の検索を繰り返さない
+- 時間: 依頼文の先頭の持ち時間を守り、時間内に必ず答える。範囲が示されていればそこを先に読み、足りなければ絞って読む。判断に迷ったら今ある証拠で答える（不足は明記する）
+- shell は許可リストのコマンドを1つずつ単体で打つ（`cd x;`・`;`/`&&` の連結・plain grep を含むと全体が拒否される）。ファイルは絶対パス。読むだけなら Read/Grep/Glob ツールを使う
 - 回答は「結論 → 根拠 → 不明点」の形式
 - 見つからなかった場合は見つからなかったと言う
 - コードは書かない。調査と報告だけ

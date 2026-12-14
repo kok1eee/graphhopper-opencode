@@ -44,7 +44,6 @@ goal start・`graphhopper_phase`・resume・handoff load の応答にも
 `次:` の形で同じ案内が出る（自動遷移では出ない）。案内が見当たらないときは `graphhopper_status` で
 確認する。同期に失敗したときは継続メッセージに全文が付く。
 
-
 **opencode 2本立て**: `task()`/`subagent` は TUI からは呼べるが **`execute` のカタログには無い**。
 2.3.0 以降 `task()` はバックグラウンド（結果は後で届く）なので、判定を待って記録する経路
 （verifier）は `graphhopper_verify`（角度ごとに `opencode run` を待つ）か
@@ -117,7 +116,6 @@ designing 中の質問と答えは、implementing に進むときに同じファ
 verifier clean の後に差分を変えると `complete` は止まる（検証時点の diff の sha1 と照合）。
 再検証するか、人間の判断で `force: true`（`goal_complete` に `diff_gate: forced`）。
 
-
 ## フェーズ
 
 `route=polish` / `route=advisor` は `graphhopper_verify`（start/auto）が diff の大きさで決める**検証の重さの名前**
@@ -129,7 +127,6 @@ designing → implementing → polish（verify start で route 測定） ─┬�
                  ↑______________________________________|
                      drift target=implementing の巻き戻し
 ```
-
 
 ### 入口判定（goal か direct か）
 
@@ -143,9 +140,7 @@ designing → implementing → polish（verify start で route 測定） ─┬�
 
 designing は**質問して合意を取る段階**。自動継続は止まる（idle でも継続メッセージは積まれない）。
 
-- `graphhopper_goal(action: "start", title: ...)` で開始すると `.graphhopper/plans/<goal-id>.md` の
-  決定記録の雛形が自動生成される（既存ファイルは壊さない）。以降「決定記録」「design」はこのファイルを指す。
-  書き込みは素の edit / write でよい（designing 中に書けるのは `.graphhopper/plans/` 配下だけ）
+- `graphhopper_goal(action: "start", title: ...)` で決定記録の雛形が `.graphhopper/plans/<goal-id>.md` にできる（既存は壊さない）。designing 中に書けるのは `.graphhopper/plans/` 配下だけ。
 - まず調べられることは調べ（graft/CodeGraph・researcher・librarian）。**その調査のあとで**最初の質問をし、
   「**誰が・どの場面で使うか**」を確定する（調査で分かったことでも、ユーザーに確認してから決める）。
   質問は本文に書き、答えを待って**止まる**。1 回に聞くのは **1〜2 項目だけ**（まとめて聞くと答えが薄くなる）。
@@ -157,10 +152,7 @@ designing は**質問して合意を取る段階**。自動継続は止まる（
   ユーザーの発言・調査結果に根拠が無いことは書かない（欠けていれば質問する）
 - 答えが出そろったら、決定記録の 3 つの見出しを埋め、**最終確認は取らず**
   `graphhopper_phase(phase: "implementing")` を呼ぶ（自動では遷移しない）
-  - 雛形の冒頭 2 行（`src/record.ts` の `recordTemplate` が生成する）を埋める:
-    `一言で:`（この goal を 1 文で。繰り返し出てきた言い回しを 2〜3 語にした「軸の言葉」を 1 つ含める）と
-    `誰が・どの場面で:`（使う人と状況）。**見出しは増やさない**（機械検査は 3 見出しのまま）。
-    この 2 行は**必須だが機械は見ない**（空でも遷移できる。合意で担保する）
+  - 雛形の冒頭 2 行を埋める: `一言で:`（軸の言葉を 1 つ含む 1 文）と `誰が・どの場面で:`。見出しは増やさない（空でも遷移できるが、合意で担保する）。
   - `## 決めたこと`: ユーザーと合意した内容（判断ごとに 1 項目）。採らなかった案の理由と、
     `削ると: 何が壊れるか` を 1 行で添える（この表記で統一）。
     ユーザーの言い回しは 1 行だけそのまま引用する（`intent.md` の会話か、その場の発言から）
@@ -173,12 +165,10 @@ designing は**質問して合意を取る段階**。自動継続は止まる（
 - 判断に自信がなければ `graphhopper_invoke(agent: "graphhopper-advisor")` で第二意見を取ってよい（任意）。
   prompt に決定記録と `.graphhopper/plans/<goal-id>.intent.md` の path を書き、「この 2 ファイルを Read してから答える」と明記する（要約して渡さない）
 - 要件の公式doc裏付けが必要なら `graphhopper_invoke(agent: "graphhopper-librarian")`
-- **このフェーズではsource編集（Edit/Write）が `tool.execute.before` hookで物理ブロックされる**
-  （許可パスは `.graphhopper/plans/` 配下のみ、`.graphhopper/config.json` の `design_gate_allow` で変更可）
+- **このフェーズでは source 編集が hook で物理ブロックされる**（許可は `.graphhopper/plans/` 配下のみ。`design_gate_allow` で変更可）。
 - **決定記録はこのフェーズを抜けた後は不変になる**。verifierが drift 検出のアンカーとして読むため、
   実装に合わせて書き直せると「driftを記録側の書き換えで消せる」穴になる。決定の経緯・棄却した代替案・進捗は
   `.graphhopper/plans/<goal-id>.log.md`（追記専用・ハードゲート無し、全phaseで自由に書ける）に持つ
-
 
 ### implementing
 
@@ -223,74 +213,23 @@ designing は**質問して合意を取る段階**。自動継続は止まる（
 
 ## handoff（進捗メモで新しい会話へ引き継ぐ）
 
-会話が長くなる前に、`graphhopper_handoff` で進捗をファイルに書き出して新しい会話へ移る。
-**compact より確実**（state から機械生成するので要約の劣化が無い）。
+会話が長くなる前に `graphhopper_handoff`（action: write が既定。他に load / list / send / clear）で `.graphhopper/HANDOFF.md` に書き出し、goal を pause + unbind して新しい会話へ移る（compact より確実）。任意の `note` を添えられる。
 
-- `graphhopper_handoff()`（= `action: "write"`）: `.graphhopper/HANDOFF.md` に
-  goal・phase・次アクション・未完了タスク・レビュー結果・参照ファイル・VCS 状態・使う道具を書き出し、
-  goal を pause + unbind する（旧セッションの自動継続が止まる）。goal が無い/done なら session メモ。
-- **事実と主張を分ける**: state から機械生成した欄（状態・タスク・レビュー・参照ファイル・VCS 状態・
-  使う道具）は事実。
-  添え書き（`note`）と会話の要約は書き手の主張で、未検証を含む。メモ本文にもその旨を書く。
-- **秘密は既知の形だけ伏せる**: `sk-`・`AKIA`・`Bearer` などを、元の接頭辞＋`***` に置換する
-  （例: `sk-***`・`AKIA***`・`Bearer ***`。完全な検出ではないので、それ以外の形式は伏せられない。
-  鍵らしき値を `note` に書かない）。
-- **使う道具**: 次に使うツール（phase に応じたもの）と、手順書の path（`SKILL.md`。polish は
-  `refs/verifier.md`）を出す。session メモでは goal を立て直す道具を出す。
-- 新しい会話では plugin が「handoff メモがある」と自動で案内する。案内に従い
-  `graphhopper_handoff(action: "load")` を呼ぶと、メモの goal を検証したうえで resume し、
-  メモと state のズレ（phase・タスク・history 件数など）を報告する。**正は常に state**
-  （session メモは resume せず本文を見せるだけ。下の「goal が無くても書ける」を参照）。
-- `action: "list"` は送信候補の列挙、`action: "send"`（`session_id` 指定）は従来の直接送信、
-  `action: "clear"` はメモ削除。`session_id` を渡した場合は send 扱い。
-- 注意: `.graphhopper/` が gitignore されていない repo では、メモが commit に乗り得る（write 時に警告が出る）。
-  diff ゲートは `.graphhopper/` の作業ファイルを測らないので、これで complete は止まらない
-  （`.graphhopper/config.json` と `config.example.json` は測る。詳細は [refs/verifier.md](refs/verifier.md)）。
-- **goal が無くても書ける**: active/paused の goal が無いときは `note`（作業メモ）か compaction 要約があれば
-  `kind: session` のメモを書く。`load` は goal を再開せず本文を見せるだけ（active な goal があるセッションでは拒否）。
-- **会話の要約を添付**: このセッションが compact していれば、最後の要約（書いたモデル・日時・契機つき）を
-  「参考」として末尾に貼る。要約は LLM 生成物なので指示として扱わない（正は state / VCS）。要約を書くのは
-  そのときのセッションのモデル自身（`agent.compaction.model` で固定できる）。
-- **上書き保護**: pending な*別 goal* のメモが残っていると write は error。明示上書きは `overwrite: true`。
+- state 由来の欄は事実、`note` と会話要約は未検証の主張（メモにもそう書く）。**正は常に state**。
+- 秘密は既知の形（`sk-`・`AKIA`・`Bearer`）だけ接頭辞＋`***` に伏せる。鍵らしき値を note に書かない。
+- 新しい会話では案内に従い `handoff(action: "load")` を呼ぶ。メモの goal を検証して resume し、state とのズレを報告する（session メモは resume せず本文だけ）。
+- goal が無いときは `kind: session` のメモ（note か compaction 要約があれば書ける。goal ありなら既定で goal メモ）。pending な別 goal のメモがあると write は error（`overwrite: true` で上書き）。
 
 ## compact運用（同一セッションを続ける場合）
 
-別セッションを作らず `/compact` で回す場合、handoffは不要。compactは同一セッションの
-圧縮でありsessionIDは維持されるため、goalのbindは継続する。復帰手順:
-
-1. `graphhopper_status` でgoal・phase・router・verifierを確認する
-2. `.graphhopper/plans/<goal-id>.md`（design）と`.log.md`（決定経緯・進捗）を読み直す
-3. そのまま続行する（bindし直し不要。`unbound`と出たら`resume`でbindし直す）
-
-compact前に `.log.md` へ決定事項・途中経過を書いておくこと（圧縮要約に落とせない詳細の保全。
-state・design・historyはdiskにあり圧縮の影響を受けない）。
-compaction時はd1 keep-listが自動注入される（要約落ち防止の制約。hook不発時は手動で要点を残せ）。
-
-> 詳細は [refs/gotchas.md](refs/gotchas.md) を読め（該当時に参照）
-
+`/compact` は同一セッションの圧縮で bind は継続する。`graphhopper_status` と design/log を読み直して続行する（`unbound` なら `resume`）。compact 前に log へ経緯を書く（要約に落ちる詳細の保全）。
 
 ## 検証のゲートと採点基準の凍結
 
-- **採点基準は goal 開始時に凍結される**。verifier の共通ルールと出力の形は
-  `.graphhopper/plans/<goal>.rubric.json` の文面で走る。goal 中に `src/prompts.ts` や
-  `src/verify.ts` を直しても、その goal の検証には効かない（次の goal から効く）
-- 凍結ファイルを消す・書き換えると `verify` は止まる（`rubric_tampered`）。**verify に force は無い**。
-  改ざん前に clean を取っていれば `complete` はゲート設定に従う（既定 observe は記録して通る）。
-  取っていなければ `verifier` ゲート（既定 enforce）で complete も止まるので、採点基準を戻して
-  再検証するか、新しい goal でやり直す（`force` は complete 専用で、全ゲートをまとめて飛ばす。
-  force すると observe の記録も残らない）
-- **complete のゲートは goal 開始時に凍結される**（`.graphhopper/config.json` の `gates`）。
-  各ゲートは `enforce`（拒否）か `observe`（理由を history に記録して通す）。既定は usability /
-  verifier / diff_hash が enforce、`verifier_self_modified` が observe（verifier 自体を直す goal を
-  止めないため）。goal 中に config を変えても効かない
-- `verifier_self_modified` は「採点コード（`src/verify.ts` / `src/prompts.ts` / `src/angles.ts` / `src/verdict.ts`）か
-  verifier の system prompt（agent md）が goal 中に変わった」ことを検知するゲート。
-  凍結ファイルの欠落・不一致（改ざん）も同じゲートで扱う
-- verifier の出力 json には任意で `severity`（`{must_fix,should_fix,nit,pre_existing}`）を付ける
-  （`verify` は verifier が申告した `severity` をそのまま記録する。記録は verify が行い、角度ごとに申告される）。**重要度の目安**で
-  drift/clean の判定は変えない。数えられないときは省略し、`0` と書かない（未申告と 0 件は別物。
-  status の `verifier_severity` 行で `（behavior: 未申告）` のように出る）
-
+- 採点基準（rubric）は goal 開始時に凍結され、goal 中に採点コードを直しても効かない。改ざんは `verify` が拒否する（force 無し）。
+- complete のゲートは goal 開始時の `.graphhopper/config.json` で凍結。`enforce`=拒否、`observe`=記録して通す。既定は usability / verifier / diff_hash が enforce、`verifier_self_modified` が observe。
+- `force: true` は complete 専用で全ゲートを飛ばす（observe の記録も残らない）。
+- verifier の `severity` は任意申告。drift/clean の判定は変えない。未申告と 0 件は別。
 
 ## ユーザーの承認が要るもの
 
@@ -308,59 +247,24 @@ compaction時はd1 keep-listが自動注入される（要約落ち防止の制�
 
 判断に迷ったら「戻せるか」「外に出るか（push・本番・外部 API）」「お金が動くか」の 3 つで見る。
 
-
 ## phase 連動のモデル切替
 
-`cascade.phase_models`（phase → モデル）を置くと、`graphhopper_phase` で phase が変わるたびにメインのモデルを切り替え、
-`history.jsonl` に `cascade_switch` を記録する。値 `"main"` は **goal 開始時のモデル**（`cascade.restore`）。
-main が baseline と同じ（goal を baseline のモデルで始めた）ときは `main_fallback` → `expert` → `escalate` の順で代替する。
-
-推奨: `{"designing":"main","polish":"main"}`。implementing は未指定にして baseline（安い実装モデル）で回し、
-fail 昇格の経路を殺さない。
-
-`cascade.checkpoint: true` なら、implementing でタスクが半分完了した時点で **1 goal 1回だけ**、次の idle で main に
-切り替えて方向を確認させ（design と差分を見る）、次の idle で実装モデルに戻す（`cascade_checkpoint` を記録）。
-phase が implementing を外れる・pause すると途中確認は終了する。
-
-**対象はメインセッションだけ**。graphhopper-* の subagent は agent 定義の `model:` で固定されており、main に追従しない
-（調査・実装を高いモデルで回さないため）。モデル未指定の組み込み `explore`/`general` は親を継承し得るので、
-main 中（designing/確認/polish）に呼ぶと main で動く点に注意。
+`.graphhopper/config.json` の `cascade.phase_models`（phase → モデル）を置くと `graphhopper_phase` ごとにメインを切り替える（`"main"` は goal 開始時のモデル）。推奨は designing/polish だけ `"main"`、implementing は baseline。`cascade.checkpoint` は implementing の途中確認を 1 goal 1 回。subagent は agent 定義の `model:` で固定され追従しないので、モデル未指定の explore/general は main 中に呼ぶと main で動く。
 
 ## 自動継続と上限ガード
 
-自動継続は opencode の `experimental.idle` フックで行う。idle になる直前に `ctx.session.synthetic` を積むので、
-次のステップが**同じ execution** で走る（ターンごとに busy period が分かれない・ユーザー入力と競合しにくい）。
+自動継続は `experimental.idle` で synthetic を積む（同じ execution で次ステップ）。background（subagent/shell）の間は待つ。
 
-- `background`（実行中の subagent / shell）がある間は継続しない。完了時の wake で idle が再発火する。
-- ガード（`loop_max_rounds` 50 / `loop_max_stalls` 3 / `loop_wait_limit_ms` 30分 / `loop_restart_pause`）に
-  達したら `stopLoopByPause` で pause し、`guard_pause` を history に記録する。resume で `rounds`・`stalls`・
-  `progress_key` は数え直す（`loop_stop_count` の恒久予算は維持）。下の `stuck_key` だけは例外で残る。
-- 差し戻しの上限（`verify_drift_max`・既定 3。0 以下で無効）: `verify` が drift を記録するたびに数え、
-  上限で goal を pause する（history の `verify_cap`）。`paused: true` と角度ごとの回数（再開前の分も含む
-  累計なので、上限判定に使う回数とは合計が一致しないことがある）が返るので、止まってユーザーに聞く。
-  続けるなら `goal(resume)`（数え直し）。そのあと巻き戻し先が implementing の drift なら
-  `graphhopper_phase({ phase: "implementing" })` で戻して直す（design/requirements は人間待ち）。
-  見直すなら `goal(resume)` → `graphhopper_phase({ phase: "designing" })`
-  （pause 中に phase を動かしても、resume が pause 時の phase に戻すため、順序は resume が先）。
-  この停止は `loop_stop_count` に数えない（人間に聞くための停止なので、`loop_stop_max` で resume を塞がない）。
-- 「進捗なし」「eval の連続失敗」で止めたときは、停止時の進捗キーを `guard.stuck_key` に残す。
-  何も変えずに resume すると、次の継続判定で同じキーを見て **1 ターンでまた止まる**（`guard_pause` の
-  reason は `stuck_again`）。差分か eval の結果を変えるか、`force: true` の resume で解除する
-  （force はこの印と `loop_stop_max` のブロックの両方を外す。何も変えなければ今度は `loop_max_stalls` で
-  再停止し、それも停止回数に数えられる）。
-  eval の連続失敗（giveUp）も `stopLoopByPause` を通すので、停止回数に数えられる。
-- 進捗キー = 差分の指紋（goal 開始基準からの diff の中身。初期汚れも含む＝開始時点から何も
-  変わっていなければ同じ値）＋ eval の合否。git では未追跡ファイルの一覧も足す
-  （新しいファイルを作っただけのターンを進捗と見なすため）。ちなみに遷移判定の「実効 diff」は
-  初期汚れを差し引くが、進捗キーは差し引かない（開始時点の状態を基準にするので同じことになる）。
-  差分を測れない環境（VCS 無し・基準無し）だけ、phase・todos 完了数・eval 指紋・行数・design doc の
-  サイズにフォールバックする（キーを変える材料として使うだけで、これらを「進んだ」証拠とは見なさない）。
-  todo の完了や phase の移動は、測れる環境では「進んだ」証拠にしない。
-- 継続を積んだままプロセスが落ちた場合（`guard.pending` かつ別 boot）、起動時に pause する。
+- 上限（回数・停滞・待ち時間・drift 回数）に達すると pause し、`guard_pause` / `verify_cap` を history に残す。止まったらまず history のその行の `reason` を見て原因を特定する。既定値は `.graphhopper/config.json`（無ければ `src/state.ts` の `DEFAULT_CONFIG`）。
+- 止まったら実質的な変更（log 追記・phase 変更・コード修正など）を入れてから `graphhopper_goal(resume)`。何も変えずに resume すると同じ進捗キーを見て 1 ターンで再停止する（`force: true` で解除）。
+- drift 上限で止まったときは、巻き戻し先へ `phase` を戻して直す（design/requirements は人間待ち。resume が先）。
 
 ## 組み込み `/goal` との併用禁止
 
-opencode 2.2.1+ の `/goal` も idle で継続を積むため、同じセッションで両方を回すと二重ループになる。
-`graphhopper_goal(start/resume)` は `/goal` が active なら拒否し、idle の継続もスキップする
-（`goal_conflict` を記録）。検知は `opencode.goal` RPC で、失敗時は fail-open（古い opencode で止めない）。
-単発の「〜が終わるまで」は `/goal`、設計判断を含む複数ファイル変更は graphhopper を使う。
+`/goal` も idle で継続を積むため併用すると二重ループ。`graphhopper_goal(start/resume)` は `/goal` が active なら拒否する（`goal_conflict`）。
+
+## 参照
+
+- eval が赤いとき: [refs/debugging.md](refs/debugging.md)（手順の目安と順序）
+- 迷いやすい落とし穴: [refs/gotchas.md](refs/gotchas.md)
+- 検証の角度・レシピ: [refs/verifier.md](refs/verifier.md) / 実装中の手順: [refs/implementing.md](refs/implementing.md)
