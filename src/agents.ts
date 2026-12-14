@@ -44,19 +44,19 @@ export interface V2AgentDef {
  * 全subagent共通の探索ルール（graft-first）。
  * 背景: researcher/verifier が Grep ツール連打・graft MCP 未使用で
  * トークンを浪費する事例が多発したため、prompt レベルで強制する。
- * tier: graft（意味・構造の入口）→ ast-grep（構造パターン）→ rg（テキスト最終手段）。
+ * tier: 意味・構造 → graft（入口）→ ast-grep（構造パターン）。リテラル・1ファイル内 → path を指定した rg / native grep。
  *   tgrep は表現力が rg と同じで利点が「巨大repoでの速度」だけであり、index/serve を
  *   deny している（BYOS）以上・通常repoでは rg と等価で判定ノイズになるため tier から外した。
  *   逃走経路として SKILL.md の Gotchas にのみ記載し、allowlist には `tgrep search*` を残す
  *   （design g-mu4wradt D4 の事後改訂）。
- * - テキスト検索は plain grep ではなく必ず `rg`（bash経由）。
+ * - リテラル検索は path を指定した `rg`（bash経由）か native grep。plain grep は使わない（広い探索は graft を要求される）。
  * - 同じ概念の検索を繰り返さない。Read 全文取得の直後に同じファイルへ Grep しない。
  */
 const SEARCH_RULES: readonly string[] = [
-  "- コード探索は graft MCP を先に使う（graft_find_code({query})=定義・意味検索 / graft_find_all({pattern})=全出現 / graft_trace_calls({symbol, direction: \"in\"|\"out\"})=呼び出し元(in)・先(out)と blast radius / graft_file_api({file})=ファイルのAPI一覧 / graft_repo_map=未踏リポジトリの把握。引数名は推測しない）。graft で絞りきれない場合だけ ast-grep にフォールバックする",
+  "- コードの意味・構造を問う探索（どこで定義・どう呼ばれる・全体像）は graft MCP を先に使う（graft_find_code({query})=定義・意味検索 / graft_find_all({pattern})=全出現 / graft_trace_calls({symbol, direction: \"in\"|\"out\"})=呼び出し元(in)・先(out)と blast radius / graft_file_api({file})=ファイルのAPI一覧 / graft_repo_map=未踏リポジトリの把握。引数名は推測しない）。リテラル・設定キー・1ファイル内の検索は path を指定した rg / native grep でよく、graft は要らない。graft で絞りきれない構造探索だけ ast-grep にフォールバックする",
   "- file＋line（col任意）が手元にある場合のみLSP点照会（lsp_hover/lsp_goto_definition/lsp_find_references/lsp_document_symbols/lsp_diagnostics）を先に使う。symbol名のみ・『どこにあるか』自体が問いならgraft-firstを維持する。graftの絞り込み前にlsp_workspace_symbolsを投げない",
   "- 構造パターン検索は `ast-grep` を使う（例: `ast-grep -p 'function $NAME($$$)' <path>`、YAMLルールは `ast-grep --rule rule.yaml`）。`sg` はLinuxで newgrp を指すため使わない",
-  "- テキスト検索は最終手段として `rg` を使う（例: `rg -n <pattern> <path>`）。plain grep は使わない。同じ概念の検索を繰り返さない",
+  "- 検索は用途で選ぶ（広い探索だけ graft を要求される。`.` や repo root は絞りに数えない）: 単純な語・正規表現を1回 → native grep（path を指定）/ 固定文字列・単語境界・拡張子/除外・前後行・複数行・件数・パイプ → `rg`（例: `rg -n -F <pattern> <path>`）/ 意味・構造 → graft・CodeGraph。パスや拡張子で絞れる検索は、graft を先に使わなくてよい（広い探索だけ graft を要求される）。同じ概念の検索を繰り返さない",
   "- ファイル名・ディレクトリ探索は `fd` を使う（例: `fd --type f <name> <path>`、`fd --max-depth 2 --type d <name>`）。単純なパターン一致は Glob ツールでも可。`find` は使わない",
   "- `.opencode/` 配下（plugin wiring・agent宣言）は graft の索引対象外（dot-dirは不可）かつ `rg`/`fd` の既定でも不可視（hidden）。探すときは `rg --hidden`/Glob で明示する。graft-first の裏付けに rg を使う際も `--hidden` を忘れると plugin 側の参照を見落とす",
   "- Read で全文取得した直後に同じファイルへ Grep しない（全文が手元にある）",

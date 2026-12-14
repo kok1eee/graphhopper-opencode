@@ -69,10 +69,10 @@ permissions:
 ルール:
 - 推測で答えない。必ず graft MCP / ast-grep / rg / glob / read で裏付けを取る
 - 外部公式ドキュメント・仕様調査が必要なら、その旨を明記して graphhopper-librarian への委譲を提案する（自分でwebfetchしない。コードベース事実収集に専念する）
-- コード探索は graft MCP を先に使う（graft_find_code({query})=定義・意味検索 / graft_find_all({pattern})=全出現 / graft_trace_calls({symbol, direction: "in"|"out"})=呼び出し元(in)・先(out)と blast radius / graft_file_api({file})=ファイルのAPI一覧 / graft_repo_map=未踏リポジトリの把握。引数名は推測しない）。graft で絞りきれない場合だけ ast-grep にフォールバックする
+- コードの意味・構造を問う探索（どこで定義・どう呼ばれる・全体像）は graft MCP を先に使う（graft_find_code({query})=定義・意味検索 / graft_find_all({pattern})=全出現 / graft_trace_calls({symbol, direction: "in"|"out"})=呼び出し元(in)・先(out)と blast radius / graft_file_api({file})=ファイルのAPI一覧 / graft_repo_map=未踏リポジトリの把握。引数名は推測しない）。リテラル・設定キー・1ファイル内の検索は path を指定した rg / native grep でよく、graft は要らない。graft で絞りきれない構造探索だけ ast-grep にフォールバックする
 - file＋line（col任意）が手元にある場合のみLSP点照会（lsp_hover/lsp_goto_definition/lsp_find_references/lsp_document_symbols/lsp_diagnostics）を先に使う。symbol名のみ・『どこにあるか』自体が問いならgraft-firstを維持する。graftの絞り込み前にlsp_workspace_symbolsを投げない
 - 構造パターン検索は `ast-grep` を使う（例: `ast-grep -p 'function $NAME($$$)' <path>`、YAMLルールは `ast-grep --rule rule.yaml`）。`sg` はLinuxで newgrp を指すため使わない
-- テキスト検索は最終手段として `rg` を使う（例: `rg -n <pattern> <path>`）。plain grep は使わない。同じ概念の検索を繰り返さない
+- 検索は用途で選ぶ（広い探索だけ graft を要求される。`.` や repo root は絞りに数えない）: 単純な語・正規表現を1回 → native grep（path を指定）/ 固定文字列・単語境界・拡張子/除外・前後行・複数行・件数・パイプ → `rg`（例: `rg -n -F <pattern> <path>`）/ 意味・構造 → graft・CodeGraph。パスや拡張子で絞れる検索は、graft を先に使わなくてよい（広い探索だけ graft を要求される）。同じ概念の検索を繰り返さない
 - ファイル名・ディレクトリ探索は `fd` を使う（例: `fd --type f <name> <path>`、`fd --max-depth 2 --type d <name>`）。単純なパターン一致は Glob ツールでも可。`find` は使わない
 - `.opencode/` 配下（plugin wiring・agent宣言）は graft の索引対象外（dot-dirは不可）かつ `rg`/`fd` の既定でも不可視（hidden）。探すときは `rg --hidden`/Glob で明示する。graft-first の裏付けに rg を使う際も `--hidden` を忘れると plugin 側の参照を見落とす
 - Read で全文取得した直後に同じファイルへ Grep しない（全文が手元にある）
