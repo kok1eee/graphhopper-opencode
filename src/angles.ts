@@ -1,10 +1,4 @@
-/**
- * angles — verify の「角度」（純粋層。design g-mwmqmg6b 判断1・2・4）。
- *
- * 固定の lens をやめ、変更ごとに疑う角度を選んで並列に検証する。ここは角度の一覧・枠の数・
- * 計画の組み立て・選ぶ役の prompt と出力の読み取りだけを持つ（I/O・state の実行時依存なし）。
- * 判断ロジックを tool 側に置くと凍結の監視から漏れるので、純粋関数としてここに置く。
- */
+/** verify の「角度」（純粋層）。一覧・枠・計画の組み立て・選ぶ役の prompt と読み取りだけを持つ。 */
 import type { Difficulty, RouterRoute } from "./state";
 
 /** 角度の id。一覧の id か、選ぶ役・メインが作った id（実行時に isValidAngleId で検証する） */
@@ -125,25 +119,13 @@ export interface AnglePlan {
   entries: PlanEntry[];
 }
 
-export interface SlotInput {
-  route: RouterRoute | null;
-  difficulty: Difficulty | null;
-}
-
 /** `agreement` 以外の角度の枠。判定の順は旧 planVerifier と同じ */
-export function angleSlots(o: SlotInput): number {
+export function angleSlots(o: { route: RouterRoute | null; difficulty: Difficulty | null }): number {
   if (o.difficulty === "easy") return 1;
   return o.route === "polish" ? 4 : 2;
 }
 
-const entryOf = (a: Angle, source: AngleSource, carried = false): PlanEntry => ({
-  id: a.id,
-  title: a.title,
-  doubt: a.doubt,
-  scope: a.scope,
-  source,
-  carried,
-});
+const entryOf = (a: Angle, source: AngleSource, carried = false): PlanEntry => ({ ...a, source, carried });
 
 /** 枠に数える角度（`agreement`・メイン追加・トリガ付きチェックは数えない。
  * チェックは「必ず走らせる」ものなので、選ぶ役の枠を圧迫しない） */
@@ -160,8 +142,7 @@ export interface PrevResult {
   level: "clean" | "drift";
 }
 
-/** 前の diff で drift だった角度を持ち越す。`agreement` は常に入るので持ち越しの印は付けない。
- * 持ち越したまま判定が出なかった角度（判定不能のまま diff が変わった）も落とさずに持ち越す */
+/** 前の diff で drift だった角度を持ち越す（判定不能のままの持ち越しも落とさない）。 */
 export function carryOver(prev: AnglePlan | null, prevResults: PrevResult[]): PlanEntry[] {
   const drifted = new Set(prevResults.filter((r) => r.level === "drift").map((r) => r.lens));
   const judged = new Set(prevResults.map((r) => r.lens));
@@ -201,8 +182,7 @@ export type SelectionResult = { ok: true; picks: Pick[] } | { ok: false; reason:
 const clip = (v: unknown, max: number): string =>
   typeof v === "string" ? v.trim().slice(0, max) : "";
 
-/** 選ぶ役の出力（json 1 つ）を読む。予約 id・重複・文面の無い新しい角度は捨て、枠で切る。
- * 0 個・読めない出力は失敗（呼び出し側が既定の角度に切り替える） */
+/** 選ぶ役の出力を読む。予約 id・重複・文面の無い角度は捨て、枠で切る。0 個・読めない出力は失敗。 */
 export function parseSelection(obj: Record<string, unknown> | null, slots: number): SelectionResult {
   const raw = obj?.["angles"];
   if (!Array.isArray(raw)) return { ok: false, reason: "angles の配列が無い" };
@@ -230,16 +210,21 @@ export function parseSelection(obj: Record<string, unknown> | null, slots: numbe
   return { ok: true, picks };
 }
 
-export function applyPicks(plan: AnglePlan, picks: Pick[], slots: number): AnglePlan {
+/** 残りの枠へ角度を入れる（重複は飛ばす。source を固定すると既定用） */
+function addPicks(plan: AnglePlan, picks: Pick[], slots: number, fixedSource?: AngleSource): AnglePlan {
   const entries = [...plan.entries];
   let room = remainingSlots(plan, slots);
   for (const p of picks) {
     if (room <= 0) break;
     if (entries.some((e) => e.id === p.id)) continue;
-    entries.push({ id: p.id, title: p.title, doubt: p.doubt, scope: p.scope, source: p.source, carried: false });
+    entries.push({ ...p, source: fixedSource ?? p.source, carried: false });
     room -= 1;
   }
   return { ...plan, entries };
+}
+
+export function applyPicks(plan: AnglePlan, picks: Pick[], slots: number): AnglePlan {
+  return addPicks(plan, picks, slots);
 }
 
 /** 選ぶ役が失敗したとき、既定の角度を残りの枠へ入れる */
@@ -249,15 +234,7 @@ export function applyDefaults(plan: AnglePlan, slots: number): AnglePlan {
     const a = findListAngle(id);
     if (a) picks.push({ id, source: "list", title: a.title, doubt: a.doubt, scope: a.scope });
   }
-  const entries = [...plan.entries];
-  let room = remainingSlots(plan, slots);
-  for (const p of picks) {
-    if (room <= 0) break;
-    if (entries.some((e) => e.id === p.id)) continue;
-    entries.push({ id: p.id, title: p.title, doubt: p.doubt, scope: p.scope, source: "default", carried: false });
-    room -= 1;
-  }
-  return { ...plan, entries };
+  return addPicks(plan, picks, slots, "default");
 }
 
 export interface AddInput {
@@ -269,8 +246,7 @@ export interface AddInput {
 
 export type AddResult = { ok: true; plan: AnglePlan; added: string[] } | { ok: false; error: string };
 
-/** メインの `add`。枠の外で、その diff で 2 個まで。判定の順:
- * (1) 予約 id はエラー (2) 計画にある id は無視 (3) 新しい id が 2 個を超えるならエラー（1 つも足さない） */
+/** メインの `add`。枠の外で 2 個まで。予約 id はエラー、既存 id は無視、超過は 1 つも足さない。 */
 export function applyAdds(plan: AnglePlan, adds: AddInput[]): AddResult {
   const fresh: PlanEntry[] = [];
   for (const a of adds) {
@@ -297,9 +273,6 @@ export function applyAdds(plan: AnglePlan, adds: AddInput[]): AddResult {
   return { ok: true, plan: { ...plan, entries: [...plan.entries, ...fresh] }, added: fresh.map((e) => e.id) };
 }
 
-/** 2 巡目（追い検証）の上限。初回を含めて 2 巡 */
-export const MAX_ROUNDS = 2;
-
 /** 2 巡目の `siblings` を走らせるか。1 巡目に drift がある、または `siblings` が持ち越されている */
 export function needsFollowup(plan: AnglePlan, firstRound: PrevResult[]): boolean {
   if (plan.entries.some((e) => e.id === SIBLINGS_ID)) return true;
@@ -311,7 +284,7 @@ export function firstRoundEntries(plan: AnglePlan): PlanEntry[] {
   return plan.entries.filter((e) => e.id !== SIBLINGS_ID);
 }
 
-/** 選ぶ役の prompt（判定ではなく角度の json を返させる） */
+/** 選ぶ役の prompt（角度の json を返させる） */
 export function buildSelectorPrompt(o: {
   designPath: string;
   diffPath: string;

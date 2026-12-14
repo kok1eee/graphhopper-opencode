@@ -1,13 +1,4 @@
-/**
- * verify の prompt 組み立てと判定の読み取り（純粋層。design g-mwiocibp 判断3・4）。
- *
- * 背景: polish/advisor の verifier 呼び出しは、lens 指示文・design/intent/diff/diag の
- * path・出力契約をメインが毎回手書きしていた。手書きは path の渡し忘れ（前回の light goal
- * で実際に起きた）と、判定の書き写しミスを招く。ここに固定して tool から使う。
- *
- * 出力契約は agent の system ではなく prompt 側に置く。system は本文（findings と
- * 証拠状態）の書き方を定めているだけで末尾の形式は指定していないため、追記ならぶつからない。
- */
+/** verify の prompt 組み立てと判定の読み取り（純粋層）。出力契約は prompt 側に置く（system は本文の書き方だけを定める）。 */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { commonRules, todoSection } from "./prompts";
@@ -17,17 +8,11 @@ import { testWeakening, weakeningLine } from "./testdiff";
 import * as state from "./state";
 import type { DriftTarget, VerdictLevel, VerifierLens } from "./state";
 
-/** 採点基準（lens の固定部分＋出力契約）の凍結（design g-mwmnvx3x 判断1）。
- *
- * goal 開始時の文面で判定する。採点される差分が採点基準を書き換えられないようにする
- * （決定記録の不変性と同じ理屈）。動的部分（phase・todo・path）は凍結しない。
- *
- * 限界: このファイルと state.json は goal 自身も書けるので tamper-evident であって
- * tamper-proof ではない。完全に防ぐには基準を repo 外に置く必要がある。 */
+/** 採点基準（共通ルール＋出力契約）の凍結。goal 開始時の文面で判定し、動的部分（phase・todo・path）は凍結しない。
+ * 限界: tamper-evident であって tamper-proof ではない（state と同じ場所に置くため）。 */
 export interface RubricSnapshot {
   goal_id: string;
   frozen_at: string;
-  /** 凍結の形。2＝共通ルール（static.common）と出力の形だけ。無い（旧）は lens 別の固定部分 */
   v?: number;
   /** v2: { common: 共通ルールの行 }。旧: lens prompt name -> 固定部分の行 */
   static: Record<string, string[]>;
@@ -59,8 +44,7 @@ export function currentRubricHash(): string {
   return hashRubric(c.static, c.contract);
 }
 
-/** 採点コードの監視対象。state.ts 丸ごとは広すぎる（約半分の goal で鳴る）ので、
- * 採点関数だけを切り出した verdict.ts を見る（design g-mwmqmg6b 判断5） */
+/** 採点コードの監視対象（state.ts は広すぎるので採点関数の verdict.ts まで） */
 export const RUBRIC_CODE_FILES = ["verify.ts", "prompts.ts", "angles.ts", "verdict.ts"];
 
 /** 採点コードの sha1（goal が触ると verifier_self_modified が記録される。止めはしない） */
@@ -76,8 +60,7 @@ export function rubricCodeHash(): string {
   return sha1Hex(parts.join("\n"));
 }
 
-/** verifier agent md の sha1（bake 済みの実体）。global と repo の両方を見る。
- * どちらも見つからなければ null */
+/** verifier agent md の sha1（global と repo の両方。どちらも無ければ null） */
 export function rubricAgentHash(): string | null {
   const home = process.env["HOME"] ?? "";
   const paths = [
@@ -192,16 +175,11 @@ export function rubricStatus(
   };
 }
 
-/** severity の型は state.ts を正とする（凍結ファイルと状態で同じ形を使う） */
-export type SeverityCounts = state.VerifierSeverityCounts;
-const ZERO_SEVERITY: SeverityCounts = { must_fix: 0, should_fix: 0, nit: 0, pre_existing: 0 };
-
 /** 最後の ```json フェンスをパース。無い・不正は null */
 export function extractJsonBlock(text: string): Record<string, unknown> | null {
-  const re = /```json\s*\n([\s\S]*?)```/g;
-  let last: string | null = null;
-  for (let m = re.exec(text); m; m = re.exec(text)) last = m[1] ?? null;
-  if (last === null) return null;
+  const fences = [...text.matchAll(/```json\s*\n([\s\S]*?)```/g)];
+  const last = fences.at(-1)?.[1];
+  if (last === undefined) return null;
   try {
     const v = JSON.parse(last) as unknown;
     return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
@@ -210,9 +188,11 @@ export function extractJsonBlock(text: string): Record<string, unknown> | null {
   }
 }
 
-/** 判定の json フェンスを探す。level を持つ最初のフェンスを採る（無ければ null）。
- * 判定は本文より先に出させる（本文が出力上限で切れても判定は残る）。
- * 旧規約（末尾に出す）で凍結した goal も、本文に level 付きのフェンスが無い限り同じ結果になる */
+/** severity の型は state.ts を正とする（凍結ファイルと状態で同じ形を使う） */
+export type SeverityCounts = state.VerifierSeverityCounts;
+const ZERO_SEVERITY: SeverityCounts = { must_fix: 0, should_fix: 0, nit: 0, pre_existing: 0 };
+
+/** level を持つ最初の json フェンスを採る（判定は本文より先に出させる） */
 export function extractVerdictBlock(text: string): Record<string, unknown> | null {
   const re = /```json\s*\n([\s\S]*?)```/g;
   for (let m = re.exec(text); m; m = re.exec(text)) {
@@ -297,12 +277,13 @@ export function parseLensVerdict(output: string): ParseResult {
   return { ok: true, verdict: { level, target, summary, ...withSeverity } };
 }
 
+const isCount = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0;
+
 /** prior の読み取り。3 つの非負整数が揃っていなければ undefined */
 export function parsePrior(v: unknown): PriorCounts | undefined {
   if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
   const r = v as Record<string, unknown>;
-  const ok = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0;
-  if (!ok(r["valid"]) || !ok(r["invalid"]) || !ok(r["unresolved"])) return undefined;
+  if (!isCount(r["valid"]) || !isCount(r["invalid"]) || !isCount(r["unresolved"])) return undefined;
   return { valid: r["valid"], invalid: r["invalid"], unresolved: r["unresolved"] };
 }
 
@@ -316,7 +297,7 @@ export function parseSeverity(v: unknown): SeverityCounts | undefined {
   let any = false;
   for (const k of keys) {
     const n = rec[k];
-    if (typeof n === "number" && Number.isInteger(n) && n >= 0) {
+    if (isCount(n)) {
       out[k] = n;
       any = true;
     }
@@ -346,9 +327,7 @@ export interface AnglePaths extends LensPaths {
   findingsPath?: string | null;
 }
 
-/** 角度 1 つ分の prompt（凍結した共通ルール＋角度の文面＋渡し物の path＋出力の形）。
- * 意図ログと進捗を渡すのは agreement だけ（design g-mwmqmg6b 判断1） */
-
+/** 角度 1 つ分の prompt（共通ルール＋角度の文面＋渡し物の path＋出力の形。意図ログと進捗は agreement だけ） */
 /** diff からテストの弱体化を数えた 1 行（読めない・弱体化なしなら null）。判定はせず材料だけ渡す */
 function weaknessLineFor(diffPath: string): string | null {
   try {
@@ -366,7 +345,7 @@ export function buildAnglePrompt(
   paths: AnglePaths,
 ): string {
   const snap = loadRubric(root, goalId);
-  const common = snap?.v === 2 ? (snap.static["common"] ?? commonRules()) : commonRules();
+  const common = snap?.static["common"] ?? commonRules();
   const contract = snap?.contract ?? VERDICT_CONTRACT;
   const lines = [
     ...common,
