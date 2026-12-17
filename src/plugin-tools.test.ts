@@ -1794,7 +1794,7 @@ describe("verify の mode（start / auto / finish）と旧ツールの登録解�
   });
 });
 
-describe("verify: prompt 組み立てと判定の読み取り（純粋層）", () => {
+describe("verify: prompt 組み立てと判定の読み取り", () => {
   test("角度の prompt に path・出力契約・共通ルールが入り、fan-out を指示しない", async () => {
     const v = await import("./verify");
     const p = await import("./prompts");

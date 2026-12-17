@@ -1,4 +1,4 @@
-/** verify の prompt 組み立てと判定の読み取り（純粋層）。出力契約は prompt 側に置く（system は本文の書き方だけを定める）。 */
+/** verify の prompt 組み立てと判定の読み取り（rubric の保存でファイル I/O をする。純粋層ではない）。出力契約は prompt 側に置く。 */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { commonRules, todoSection } from "./prompts";
