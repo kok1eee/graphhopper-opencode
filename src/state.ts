@@ -422,6 +422,9 @@ export interface GraphhopperConfig {
   loop_restart_pause: boolean;
   /** UI 変更（glob 一致）でアプリ実走の証拠（tmp/ui-<goal>/ の画像と log）を complete に要求する。空なら無効 */
   ui_verify?: { globs: string[] };
+  /** 実装中の graphhopper_edit 直後に走らせる速い層のコマンド（型/lint など）。null/空なら無効。
+   * 合否・fail_streak・自動遷移は idle の eval_cmd だけが決める（参考情報） */
+  eval_fast_cmd?: string | null;
   /** モデルカスケード。既定無効 */
   cascade: CascadeConfig;
 }
@@ -478,6 +481,7 @@ export const DEFAULT_CONFIG: GraphhopperConfig = {
   loop_wait_limit_ms: 30 * 60_000,
   verify_drift_max: 3,
   ui_verify: { globs: [] },
+  eval_fast_cmd: null,
   loop_restart_pause: true,
   lsp_servers: [],
   cascade: {
@@ -1152,6 +1156,10 @@ export function readConfig(root: string): GraphhopperConfig {
     loop_restart_pause:
       raw.loop_restart_pause ?? DEFAULT_CONFIG.loop_restart_pause,
     ui_verify: normalizeUiVerify(raw.ui_verify),
+    eval_fast_cmd:
+      typeof raw.eval_fast_cmd === "string" && raw.eval_fast_cmd.trim()
+        ? raw.eval_fast_cmd.trim()
+        : null,
     loop_tool_window:
       raw.loop_tool_window ?? DEFAULT_CONFIG.loop_tool_window,
     loop_tool_repeat_threshold:

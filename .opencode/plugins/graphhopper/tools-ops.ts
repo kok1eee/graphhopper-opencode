@@ -38,6 +38,7 @@ import {
   type PlanEntry,
 } from "../../../src/angles";
 import * as state from "../../../src/state";
+import { fastEvalNote, runFastEval } from "../../../src/fast-eval";
 import { knownSessions, noteSession, S, structured, text, type Gh } from "./shared";
 
 type Ctx = { sessionID: string };
@@ -758,7 +759,23 @@ export function registerOpsTools(
         oldString: string;
         newString: string;
       };
-      return text(runGraphhopperEdit(root, sess(gh, context as Ctx), args));
+      const applied = runGraphhopperEdit(root, sess(gh, context as Ctx), args);
+      let note = "";
+      try {
+        const active = state.getActive(root);
+        const cmd = state.readConfig(root).eval_fast_cmd ?? null;
+        if (
+          cmd &&
+          active &&
+          active.goal.status === "active" &&
+          (active.state.phase === "implementing" || active.state.phase === "polish")
+        ) {
+          note = fastEvalNote(cmd, await runFastEval(root, cmd));
+        }
+      } catch (e) {
+        note = `\nfast_eval: error (${e instanceof Error ? e.message : String(e)})`;
+      }
+      return text(applied + note);
     },
   });
 

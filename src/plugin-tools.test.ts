@@ -2506,3 +2506,68 @@ describe("ハーネス改変検知（verifier_self_modified の拡張）", () =>
     expect(ok).toContain("completed");
   });
 });
+
+describe("fast eval（eval_fast_cmd）を graphhopper_edit 直後に走らせる", () => {
+  async function fastRoot(cmd?: string, implementing = true): Promise<string> {
+    const root = tmpRoot();
+    writeFileSync(join(root, "a.txt"), "hello\n");
+    startGoal(root, "fast", "s1");
+    if (cmd !== undefined) {
+      mkdirSync(join(root, ".graphhopper"), { recursive: true });
+      writeFileSync(
+        join(root, ".graphhopper", "config.json"),
+        JSON.stringify({ eval_fast_cmd: cmd }),
+        "utf8",
+      );
+    }
+    if (implementing) {
+      fillCompliantDesign(root);
+      await tools(root).get("graphhopper_phase")!.execute({ phase: "implementing" }, { sessionID: "s1" });
+    }
+    return root;
+  }
+
+  async function editOnce(root: string, oldString: string, newString: string): Promise<string> {
+    const ops = opsTools(root);
+    const h = (await ops
+      .get("graphhopper_hash")!
+      .execute({ filePath: "a.txt" }, { sessionID: "s1" })) as { output?: { sha1?: string } };
+    const out = await ops.get("graphhopper_edit")!.execute(
+      { filePath: "a.txt", expectedHash: h.output?.sha1 ?? "", oldString, newString },
+      { sessionID: "s1" },
+    );
+    return textOf(out);
+  }
+
+  test("PASS は応答末尾に付き、編集は適用される", async () => {
+    const root = await fastRoot("echo fast-ok");
+    const out = await editOnce(root, "hello", "hi");
+    expect(out).toContain("fast_eval: PASS (echo fast-ok)");
+    expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("hi\n");
+  });
+
+  test("FAIL でも編集は成功のまま、出力末尾を添える", async () => {
+    const root = await fastRoot("echo bad >&2; exit 3");
+    const out = await editOnce(root, "hello", "hi");
+    expect(out).toContain("fast_eval: FAIL (echo bad >&2; exit 3)");
+    expect(out).toContain("bad");
+    expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("hi\n");
+  });
+
+  test("未設定・designing では付かない", async () => {
+    const unset = await fastRoot(undefined);
+    expect(await editOnce(unset, "hello", "hi")).not.toContain("fast_eval");
+    const designing = await fastRoot("echo fast-ok", false);
+    expect(await editOnce(designing, "hello", "hi")).not.toContain("fast_eval");
+  });
+
+  test("polish でも付き、実行自体の失敗は error を添えて編集は成功のまま", async () => {
+    const polish = await fastRoot("echo fast-ok");
+    await tools(polish).get("graphhopper_phase")!.execute({ phase: "polish" }, { sessionID: "s1" });
+    expect(await editOnce(polish, "hello", "hi")).toContain("fast_eval: PASS (echo fast-ok)");
+    const broken = await fastRoot("echo \u0000");
+    const out = await editOnce(broken, "hello", "hi");
+    expect(out).toContain("fast_eval: error");
+    expect(readFileSync(join(broken, "a.txt"), "utf8")).toBe("hi\n");
+  });
+});

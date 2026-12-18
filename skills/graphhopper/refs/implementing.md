@@ -70,6 +70,10 @@
   自己申告のツールは無い。eval_cmd が無い goal では詰まりの検知
   （oracle への相談）が自動では起動しない。テスト手段が無い goal は `cmd: "true"` を設定し、
   詰まったと自分で判断したら `graphhopper_invoke(graphhopper-oracle)` を手動で呼ぶ。進捗メモは会話・log に残す
+- **速い層（任意・opt-in）**: `.graphhopper/config.json` に `eval_fast_cmd`（例: `./node_modules/.bin/tsc --noEmit`）を置くと、implementing / polish の `graphhopper_edit` の直後に 1 回走り、編集応答の末尾に結果が付く（既定 15 秒で打ち切り。設定で延ばせない）。
+  - `fast_eval: PASS (<cmd>)` 成功 / `fast_eval: FAIL (<cmd>)` は出力末尾 12 行つき / `fast_eval: TIMEOUT (<cmd>)` は 15 秒超え（コマンドを軽くするか `eval_fast_cmd` を外す）/ `fast_eval: error (...)` は実行自体に失敗（参考情報なので編集は成功のまま）
+  - 数秒で終わる型/lint だけを入れ、遅いテストは入れない。合否・fail_streak・自動遷移は idle の eval_cmd だけが決める（参考情報）
+  - 走るのは `graphhopper_edit` だけ。素の edit/write では型エラーがあっても次の idle の eval_cmd まで検出されない。
 - **evalは自動**: eval_cmd設定後はターン終了ごとにidle evalが走る。遷移しない場合は `graphhopper_status` で phase と eval_cmd を確認する（goal切替でeval_cmdは消える。start白紙が仕様）
   - `ok: false` が続き `fail_streak` が `stuck_threshold`（既定2）に達すると `escalate: true` が返る
     （同じ判定の `escalate` が idle の eval 失敗文に追記される）
