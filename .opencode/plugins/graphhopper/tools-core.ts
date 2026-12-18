@@ -37,6 +37,7 @@ function readEvents(root: string, file = "history.jsonl"): Ev[] {
 import { checkBuiltinGoal } from "../../../src/goal-conflict";
 import { recordSection } from "../../../src/record";
 import { rubricStatus, snapshotRubric } from "../../../src/verify";
+import { harnessCodeHash } from "../../../src/harness-guard";
 
 type Ctx = { sessionID: string };
 
@@ -194,6 +195,11 @@ export function registerCoreTools(
             }
             const snap = snapshotRubric(root, a.goal.id);
             state.freezeGoalGates(root, normalized.modes, snap?.hash ?? null);
+            try {
+              state.setHarnessHash(root, harnessCodeHash(root));
+            } catch {
+              // ハーネス指紋の失敗で start は止めない（harness_hash null＝旧 goal と同じ扱い）
+            }
             rubricNote = snap
               ? `rubric: 凍結（${snap.hash.slice(0, 8)}。この goal の検証は開始時の採点基準で行う）`
               : "rubric: 未凍結（snapshot 失敗。採点基準は現行を使う）";
@@ -385,6 +391,17 @@ export function registerCoreTools(
               "diff_hash",
               "error: 検証後に差分が変わっています（verifier clean の時点と不一致）。graphhopper_verify({mode:finish}) で再検証してから complete してください。" +
                 "差分が問題ないと人間が判断した場合のみ force: true を使ってください（監査ログに diff_gate: forced が残ります）。",
+            );
+            if (r) return text(r);
+          }
+          /* ハーネス（ゲート・hook・plugin）の改変検知。採点コードの rubric 凍結と同じで、
+           * 完了のための自己改変を記録／enforce なら拒否する */
+          if (a.state.harness_hash && a.state.harness_hash !== harnessCodeHash(root)) {
+            state.recordEvent(root, { type: "harness_modified", goal: a.goal.id });
+            const r = gate(
+              "verifier_self_modified",
+              "error: ハーネス（ゲート・hook・plugin）が goal 中に変わっています（自己改変）。" +
+                "変更を戻すか、force: true で完了してください。",
             );
             if (r) return text(r);
           }

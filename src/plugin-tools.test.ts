@@ -2440,3 +2440,69 @@ describe("UI 実走ゲート（ui_verify）", () => {
     expect(ok).toContain("completed");
   });
 });
+
+describe("ハーネス改変検知（verifier_self_modified の拡張）", () => {
+  async function harnessRoot(): Promise<{ root: string; gid: string }> {
+    const { $ } = await import("bun");
+    const { HARNESS_FILES, harnessCodeHash } = await import("./harness-guard");
+    const root = tmpRoot();
+    await $`git init -q ${root}`.quiet();
+    await $`git -C ${root} config user.email t@t`.quiet();
+    await $`git -C ${root} config user.name t`.quiet();
+    writeFileSync(join(root, "a.txt"), "x\n");
+    writeFileSync(join(root, ".gitignore"), ".graphhopper/\n");
+    for (const f of HARNESS_FILES) {
+      mkdirSync(join(root, f, ".."), { recursive: true });
+      writeFileSync(join(root, f), "// harness\n");
+    }
+    await $`git -C ${root} add -A`.quiet();
+    await $`git -C ${root} commit -qm init`.quiet();
+    const st = await import("./state");
+    startGoal(root, "h", "s1");
+    const gid = st.getActive(root)!.goal.id;
+    st.setHarnessHash(root, harnessCodeHash(root));
+    writeFileSync(join(root, "a.txt"), "y\n");
+    return { root, gid };
+  }
+
+  test("既定 observe: ハーネスを変えると complete_gate_observe が残り、完了は通る", async () => {
+    const { root, gid } = await harnessRoot();
+    writeFileSync(join(root, "src", "gate.ts"), "// changed\n");
+    await seedPlan(root);
+    await verifierSet(root, { results: [{ lens: "agreement", level: "clean" }], reason: "ok" });
+    const out = textOf(
+      await tools(root).get("graphhopper_goal")!.execute({ action: "complete" }, { sessionID: "s1" }),
+    );
+    expect(out).toContain("completed");
+    const { readHistory } = await import("./state");
+    const ev = readHistory(root).find(
+      (e) => (e as { type: string }).type === "complete_gate_observe",
+    ) as { gate?: string; reason?: string } | undefined;
+    expect(ev?.gate).toBe("verifier_self_modified");
+    expect(ev?.reason).toContain("ハーネス");
+    expect(readHistory(root).some((e) => (e as { type: string }).type === "harness_modified" && (e as { goal?: string }).goal === gid)).toBe(true);
+  });
+
+  test("enforce: ハーネスを変えたまま complete は拒否、変更が無ければ通る", async () => {
+    const st = await import("./state");
+    const changed = await harnessRoot();
+    st.freezeGoalGates(changed.root, { ...st.DEFAULT_GATES, verifier_self_modified: "enforce" }, null);
+    writeFileSync(join(changed.root, "src", "gate.ts"), "// changed\n");
+    await seedPlan(changed.root);
+    await verifierSet(changed.root, { results: [{ lens: "agreement", level: "clean" }], reason: "ok" });
+    const refused = textOf(
+      await tools(changed.root).get("graphhopper_goal")!.execute({ action: "complete" }, { sessionID: "s1" }),
+    );
+    expect(refused).toContain("ハーネス");
+    expect(refused).not.toContain("completed");
+
+    const clean = await harnessRoot();
+    st.freezeGoalGates(clean.root, { ...st.DEFAULT_GATES, verifier_self_modified: "enforce" }, null);
+    await seedPlan(clean.root);
+    await verifierSet(clean.root, { results: [{ lens: "agreement", level: "clean" }], reason: "ok" });
+    const ok = textOf(
+      await tools(clean.root).get("graphhopper_goal")!.execute({ action: "complete" }, { sessionID: "s1" }),
+    );
+    expect(ok).toContain("completed");
+  });
+});

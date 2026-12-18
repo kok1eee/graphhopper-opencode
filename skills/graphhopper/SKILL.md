@@ -231,6 +231,7 @@ designing は**質問して合意を取る段階**。自動継続は止まる（
 - complete のゲートは goal 開始時の `.graphhopper/config.json` で凍結。`enforce`=拒否、`observe`=記録して通す。既定は usability / verifier / diff_hash / ui_verify（`ui_verify.globs` が空なら無効）が enforce、`verifier_self_modified` が observe。
 - `force: true` は complete 専用で全ゲートを飛ばす（observe の記録も残らない）。
 - verifier の `severity` は任意申告。drift/clean の判定は変えない。未申告と 0 件は別。
+- ハーネス（`.opencode/plugins/graphhopper/{hooks,tools-core,tools-ops,index}.ts`・`src/gate.ts`）も goal 開始時の指紋を凍結し、goal 中に変われば `verifier_self_modified` で記録する（enforce なら拒否）。
 
 ## ユーザーの承認が要るもの
 

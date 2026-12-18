@@ -88,6 +88,8 @@ export interface GoalSnapshot {
   gate_modes: GateModes | null;
   /** goal 開始時に凍結した採点基準の sha1（design g-mwmnvx3x 判断1）。null＝未凍結 */
   rubric_hash: string | null;
+  /** goal 開始時に凍結したハーネス（ゲート・hook・plugin）の sha1。null＝未記録（旧 goal） */
+  harness_hash: string | null;
 }
 
 /** goal出来栄えの機械採点。式はv1で固定し、breakdownで透明化する（調整は式ごと変える） */
@@ -304,6 +306,8 @@ export interface LoopState {
   gate_modes: GateModes | null;
   /** goal 開始時に凍結した採点基準の sha1（design g-mwmnvx3x 判断1）。null＝未凍結 */
   rubric_hash: string | null;
+  /** goal 開始時に凍結したハーネス（ゲート・hook・plugin）の sha1。null＝未記録 */
+  harness_hash: string | null;
   /** 難易度。null＝未判定（goal start では判定せず、implementing の判定で hard にだけ上がる） */
   difficulty: Difficulty | null;
   /** 入口判定(decide)の較正ログ id。decisions.jsonl の decide 行と outcome 行を結ぶ。null＝未判定 */
@@ -839,6 +843,7 @@ export type HistoryEvent =
     }
   | { type: "angle_followup"; goal: string; carried: boolean; level: VerdictLevel | "unknown" }
   | { type: "verifier_self_modified"; goal: string; code: boolean; agent: boolean }
+  | { type: "harness_modified"; goal: string }
   | { type: "config_invalid_gate"; goal: string; gate: string }
   | { type: "severity_inconsistent"; goal: string; must_fix: number }
   | { type: "design_gate_block"; goal: string; tool: string; path: string }
@@ -1288,6 +1293,7 @@ function emptyState(): LoopState {
     baseline_source: null,
     gate_modes: null,
     rubric_hash: null,
+    harness_hash: null,
     updated_at: new Date().toISOString(),
   };
 }
@@ -1448,6 +1454,7 @@ export function pauseGoal(root: string): ActiveLoop | null {
         baseline_source: state.baseline_source,
         gate_modes: state.gate_modes,
         rubric_hash: state.rubric_hash,
+        harness_hash: state.harness_hash,
       },
     },
     // 人間による明示的な操作なのでloop停止フラグも解除（pause自体が駆動を止める）
@@ -1514,6 +1521,7 @@ export function resumeGoal(
               baseline_source: snap.baseline_source ?? null,
               gate_modes: snap.gate_modes ?? null,
               rubric_hash: snap.rubric_hash ?? null,
+              harness_hash: snap.harness_hash ?? null,
             }
           : {}),
       },
@@ -2633,6 +2641,12 @@ export function freezeGoalGates(
 ): void {
   const state = readState(root);
   writeState(root, { ...state, gate_modes: modes, rubric_hash: rubricHash });
+}
+
+/** goal 開始時のハーネス指紋を保存する（harness-guard.ts） */
+export function setHarnessHash(root: string, hash: string): void {
+  const state = readState(root);
+  writeState(root, { ...state, harness_hash: hash });
 }
 
 /** goal 開始時の baseline rev を保存する（design g-mwfltxyt） */
