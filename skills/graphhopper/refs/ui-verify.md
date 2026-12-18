@@ -6,7 +6,7 @@ UI・アプリ表示の変更を含む goal は、**実際にアプリを動か�
 
 1. プロジェクトの `.graphhopper/config.json` に `ui_verify.globs` を置く（例: `{"ui_verify": {"globs": ["src/**/*.tsx", "src/**/*.css"]}}`）。空・未設定ならこの手順は何も要求されない。
 2. `graphhopper_verify({ mode: "start" })`（auto でも可）を呼び、返り値に **`ui: true`** があれば本手順が必要（start / auto / finish の出力に、UI 変更時だけ付く）。
-3. design の「完了の確かめ方」が画面・操作の確認を求めているときも同じ。
+3. design の「完了の確かめ方」に `実走: <画面>`（または画面・操作の確認）があるときも同じ。
 
 証拠が無いと `complete` は `ui_verify` ゲートで拒否される。回避は `force: true`（人間の判断）か、config の `gates.ui_verify: "observe"`（記録して通す）。
 

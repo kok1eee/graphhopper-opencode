@@ -1,6 +1,6 @@
 /**
  * 決定記録（design g-mwmykjt4 判断1）。designing で合意したことを残す記録の形と検査。
- * 機械が見るのは「3 つの見出しがあり、どれも空でない」ことだけ。中身の質は合意で担保する。
+ * 機械が見るのは「3 つの見出しがあり、どれも空でない」ことと、完了の確かめ方に守り手タグが 1 つ以上あること。中身の質は合意で担保する。
  * 純粋関数のみ（ファイル I/O は呼び出し側）。
  */
 
@@ -35,7 +35,7 @@ export function recordTemplate(goalId: string, title: string): string {
     ``,
     `## 完了の確かめ方`,
     ``,
-    `（テスト・コマンド・目視など、終わったと言える観測）`,
+    `（終わったと言える観測。各項目に守り手を 1 つ添える: test: src/foo.test.ts / gate: ゲート名 / 実走: 画面 / 目視: 文書）`,
     ``,
   ].join("\n");
 }
@@ -56,13 +56,25 @@ export function recordSection(raw: string, heading: string): string[] | null {
   return out;
 }
 
+/** 見出し本文の実質テキスト（箇条書き記号と括弧だけの雛形行を除く） */
+function substantiveText(line: string): string | null {
+  const t = line
+    .trim()
+    .replace(/^[-*]\s+/, "")
+    .replace(/^\d+[.)]\s+/, "");
+  if (!t || PLACEHOLDER.test(t)) return null;
+  return t;
+}
+
 function hasContent(lines: string[]): boolean {
   return lines.some((l) => {
-    const t = l.trim().replace(/^[-*]\s+/, "");
-    if (!t || PLACEHOLDER.test(t)) return false;
-    return t.replace(/\s/g, "").length >= RECORD_MIN_CHARS;
+    const t = substantiveText(l);
+    return t !== null && t.replace(/\s/g, "").length >= RECORD_MIN_CHARS;
   });
 }
+
+/** 完了の確かめ方の守り手タグ（test: path / gate: 名前 / 実走: 画面 / 目視: 何。全角コロンも可） */
+const GUARD_TAG = /(?:^|[^A-Za-z0-9_])(?:test|gate|実走|目視)[:：]\s*[^\s）)】\]]/;
 
 /** 検査。空配列なら適合。違反は「何をどこに足すか」を返す */
 export function checkDecisionRecord(raw: string | null): string[] {
@@ -76,6 +88,18 @@ export function checkDecisionRecord(raw: string | null): string[] {
       const hint =
         s.key === "やらないこと" ? "（無いなら、何を確かめて無いと判断したかを書く。「なし」だけでは通らない）" : "";
       problems.push(`「## ${s.heading}」が空（実質 ${RECORD_MIN_CHARS} 文字以上の行が要る）${hint}`);
+    }
+  }
+  const confirm = recordSection(raw, "完了の確かめ方");
+  if (confirm !== null && hasContent(confirm)) {
+    const hasGuard = confirm.some((line) => {
+      const t = substantiveText(line);
+      return t !== null && GUARD_TAG.test(t);
+    });
+    if (!hasGuard) {
+      problems.push(
+        "「## 完了の確かめ方」に守り手が無い（各項目に test: <path> / gate: <名前> / 実走: <画面> / 目視: <何> のどれかを添える）",
+      );
     }
   }
   return problems;

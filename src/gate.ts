@@ -396,7 +396,7 @@ export function checkPhaseMove(
       return (
         `error: 決定記録（.graphhopper/plans/${active.goal.id}.md）が検査を通らない。\n- ` +
         problems.join("\n- ") +
-        "\n3つの見出しを埋めてから implementing へ遷移せよ（検査は見出しと空でないことだけ）。" +
+        "\n3つの見出しを埋め、「完了の確かめ方」に守り手（test: / gate: / 実走: / 目視:）を添えてから implementing へ遷移せよ。" +
         `\n（読んだファイル: ${designFileInfo(root, active.goal.id)}。書いた直後なら、書込み完了後に graphhopper_phase を呼び直す）`
       );
     }

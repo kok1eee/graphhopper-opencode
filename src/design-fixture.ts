@@ -1,5 +1,5 @@
 /**
- * テスト専用 fixture: 決定記録の検査（3 見出しが空でない）を通る doc を書く。
+ * テスト専用 fixture: 決定記録の検査（3 見出しが空でない・完了の確かめ方に守り手タグ）を通る doc を書く。
  * 本番コードからは import しない。
  *
  * 目的: 進捗ゲートなど「決定記録の中身以外」を見るテストが、
@@ -24,7 +24,7 @@ export function compliantDesignDoc(opts: CompliantDesignOpts = {}): string {
     "",
     "## 決めたこと",
     "",
-    "- テスト用の合意（検査が見るのは見出しと空でないことだけ）",
+    "- テスト用の合意（見出し・空でないこと・完了条件の守り手タグを通す）",
     "",
     "## やらないこと",
     "",
@@ -32,7 +32,7 @@ export function compliantDesignDoc(opts: CompliantDesignOpts = {}): string {
     "",
     "## 完了の確かめ方",
     "",
-    "- テストが通ること",
+    "- test: src/design.test.ts が通ること",
     "",
     "## 実装タスク列",
     "",

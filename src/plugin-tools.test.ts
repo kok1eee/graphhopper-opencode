@@ -1994,7 +1994,7 @@ describe("plugin tool: 難易度の判定（design g-mwjsd3om 判断4・6）", (
         "",
         "## 完了の確かめ方",
         "",
-        "- テストが通ること",
+        "- test: src/foo.test.ts が通ること",
         "",
         "## 実装タスク列",
         "",

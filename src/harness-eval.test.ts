@@ -68,7 +68,7 @@ describe("ハーネス eval", () => {
       recordTemplate(g.id, "t")
         .replace(/^（ユーザーと合意した内容.*$/m, "- 入口を 1 つにする")
         .replace(/^（この goal で変えないもの.*$/m, "- 検証の仕組みは変えない")
-        .replace(/^（テスト・コマンド・目視など.*$/m, "- bun test が通る"),
+        .replace(/^（終わったと言える観測.*$/m, "- test: src/foo.test.ts が通る"),
       "utf8",
     );
     expect(checkPhaseMove(r, "implementing")).toBeNull();

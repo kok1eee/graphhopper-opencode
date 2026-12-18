@@ -8,7 +8,7 @@ const ok = [
   "## やらないこと",
   "- verify の仕組みは変えない",
   "## 完了の確かめ方",
-  "- bun test が通る",
+  "- test: src/foo.test.ts が通る",
 ].join("\n");
 
 describe("checkDecisionRecord", () => {
@@ -39,8 +39,24 @@ describe("checkDecisionRecord", () => {
       .replace("（使う人と状況。機能の形より先に決める）", "誰が・どの場面で: goal を立てるとき")
       .replace(/^（ユーザーと合意した内容.*$/m, "- 質問は 1 回に 1〜2 項目にする")
       .replace(/^（この goal で変えないもの.*$/m, "- 過去の決定記録は書き換えない")
-      .replace(/^（テスト・コマンド・目視など.*$/m, "- bun test が通る");
+      .replace(/^（終わったと言える観測.*$/m, "- test: src/foo.test.ts が通る");
     expect(checkDecisionRecord(filled)).toEqual([]);
+  });
+  test("完了の確かめ方に守り手タグが無いと拒否", () => {
+    const p = checkDecisionRecord(ok.replace("- test: src/foo.test.ts が通る", "- bun test が通る"));
+    expect(p).toHaveLength(1);
+    expect(p[0]).toContain("守り手");
+  });
+  test("守り手タグは test/gate/実走/目視のどれでも通る", () => {
+    for (const tag of ["test: src/foo.test.ts", "gate: ui_verify", "実走: 画面", "目視: 文書", "目視：文書"]) {
+      const doc = ok.replace("- test: src/foo.test.ts が通る", `- ${tag} を確認する`);
+      expect(checkDecisionRecord(doc)).toEqual([]);
+    }
+  });
+  test("テンプレのままでは守り手エラーを重ねない（括弧書きは対象外）", () => {
+    const problems = checkDecisionRecord(recordTemplate("g-1", "t"));
+    expect(problems).toHaveLength(3);
+    expect(problems.some((p) => p.includes("守り手"))).toBe(false);
   });
   test("見出しが欠けると拒否", () => {
     const p = checkDecisionRecord(ok.replace("## やらないこと", "## 別の節"));

@@ -1427,6 +1427,31 @@ describe("design scaffold＋構造ゲート", () => {
     expect(checkPhaseMove(root, "implementing")).toContain("見出しが無い");
   });
 
+  test("完了の確かめ方に守り手が無いと implementing を拒否し、test: を足すと通る", async () => {
+    const { checkPhaseMove } = await import("./gate");
+    const { planPath, getActive } = await import("./state");
+    const root = tmpRoot();
+    startGoal(root, "t", "s");
+    const gid = getActive(root)!.goal.id;
+    const base = [
+      "# 決定記録: t",
+      "## 決めたこと",
+      "- 入口を 1 つにする",
+      "## やらないこと",
+      "- 検証の仕組みは変えない",
+      "## 完了の確かめ方",
+      "- bun test が通る",
+    ].join("\n");
+    writeFileSync(planPath(root, gid), base, "utf8");
+    expect(checkPhaseMove(root, "implementing")).toContain("守り手");
+    writeFileSync(
+      planPath(root, gid),
+      base.replace("- bun test が通る", "- test: src/foo.test.ts が通る"),
+      "utf8",
+    );
+    expect(checkPhaseMove(root, "implementing")).toBeNull();
+  });
+
   test("旧形式の state（entry_route・critic_review など）が残っていても落ちない", async () => {
     const s = await import("./state");
     const { checkPhaseMove } = await import("./gate");
