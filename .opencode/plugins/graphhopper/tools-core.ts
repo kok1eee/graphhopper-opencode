@@ -301,7 +301,7 @@ export function registerCoreTools(
           const effective: { mode: state.GateMode; gate: state.GateName; observed: boolean }[] = [];
           /* 拒否するか、observe として記録して通す。enforce なら理由を返す */
           const gate = (name: state.GateName, reason: string): string | null => {
-            const mode = modes[name];
+            const mode = modes[name] ?? state.DEFAULT_GATES[name];
             if (mode === "observe") {
               if (!args.force) {
                 state.recordEvent(root, {
@@ -387,6 +387,20 @@ export function registerCoreTools(
                 "差分が問題ないと人間が判断した場合のみ force: true を使ってください（監査ログに diff_gate: forced が残ります）。",
             );
             if (r) return text(r);
+          }
+          /* UI 実走ゲート（config.ui_verify.globs に当たる変更があるとき、画像+log の証拠を要求） */
+          {
+            const uiGlobs = state.readConfig(root).ui_verify?.globs ?? [];
+            if (uiGlobs.length > 0 && state.uiTouched(await state.measureChangedFiles($, root, baseline), uiGlobs)) {
+              const why = state.uiEvidenceMissing(root, a.goal.id);
+              if (why) {
+                const r = gate(
+                  "ui_verify",
+                  `error: ${why}。実走を省略する場合は理由を .log.md に書き、force: true で完了してください。`,
+                );
+                if (r) return text(r);
+              }
+            }
           }
           const diffGate = mismatch
             ? "forced"

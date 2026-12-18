@@ -33,7 +33,7 @@ describe("枠の数", () => {
 });
 
 describe("一覧", () => {
-  test("8 件のうち予約 id を含まない（agreement・siblings は別枠）", () => {
+  test("一覧は予約 id を含まない（agreement・siblings は別枠）", () => {
     expect(ANGLES.map((a) => a.id)).toEqual([
       "wiring",
       "test-efficacy",
@@ -42,6 +42,7 @@ describe("一覧", () => {
       "cleanup",
       "report-evidence",
       "behavior",
+      "ui-evidence",
     ]);
     expect(ANGLES.some((a) => a.id === AGREEMENT_ID || a.id === SIBLINGS_ID)).toBe(false);
   });

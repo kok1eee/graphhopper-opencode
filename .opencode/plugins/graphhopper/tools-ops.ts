@@ -316,6 +316,7 @@ export function registerOpsTools(
           "判定を読めなかった角度（空でなければ記録に進まない）",
         ),
         lenses: S.arrOf(S.str("角度の id"), "今回の計画（agreement を含む）"),
+        ui: S.bool("UI 変更あり（config.ui_verify.globs に一致する変更ファイルあり）"),
         diff_hash: S.str("検証した diff の指紋（記録する verdict に写す値）"),
         level: S.enumOf(["clean", "drift"], "記録したときの機械集約された最終判定"),
         target: S.enumOf(["implementing", "design", "requirements"], "記録して drift のときの巻き戻し先"),
@@ -337,6 +338,15 @@ export function registerOpsTools(
       const active = state.getActive(root);
       if (!active) throw noActiveError();
       const mode = args.mode ?? "auto";
+      /* UI 変更の検知（config.ui_verify.globs）。当たったら出力に ui: true を付ける */
+      let uiFlag: { ui?: true } = {};
+      {
+        const uiGlobs = state.readConfig(root).ui_verify?.globs ?? [];
+        if (uiGlobs.length > 0) {
+          const ub = await state.resolveBaseline($, root, active.state);
+          if (state.uiTouched(await state.measureChangedFiles($, root, ub), uiGlobs)) uiFlag = { ui: true };
+        }
+      }
       let routeNow: state.RouterRoute | null = null;
       /* start/auto: route を測る（simplify の要否）。start は退避 diff を作って返すだけ */
       if (mode !== "finish") {
@@ -355,6 +365,7 @@ export function registerOpsTools(
             {
               stop: r.simplify ? "simplify" : "start",
               ...routeOut,
+              ...uiFlag,
               diff: s.path,
               next: r.simplify
                 ? "simplify の提案を出して適用し、verify({mode:\"finish\"}) を呼ぶ"
@@ -379,7 +390,7 @@ export function registerOpsTools(
           const d = await runDiagOnce();
           if (d.status === "failed" || d.status === "timeout") {
             return structured(
-              { stop: "diag", status: d.status, path: d.path, tail: d.tail },
+              { stop: "diag", status: d.status, path: d.path, tail: d.tail, ...uiFlag },
               `診断で止まった（${d.status}）: ${d.path}\n${d.tail}`,
             );
           }
@@ -677,6 +688,7 @@ export function registerOpsTools(
           missing,
           lenses: plan.entries.map((e) => e.id),
           diff_hash: current,
+          ...uiFlag,
           ...(recorded
             ? {
                 level: recorded.level,

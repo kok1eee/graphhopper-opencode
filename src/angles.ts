@@ -95,6 +95,13 @@ export const ANGLES: readonly Angle[] = [
       "コードの境界値・失敗時の挙動（空・null・timeout・不正入力・途中で切れた場合）が正しいか。テストの良し悪しは扱わない。",
     scope: "diff で変えた関数の分岐と失敗経路。",
   },
+  {
+    id: "ui-evidence",
+    title: "実走の証拠",
+    doubt:
+      "UI・アプリの変更を実際に動かして確認したか。変更した画面を正常系と異常系（不正入力・空など）で1回ずつ操作し、スクリーンショットが .graphhopper/tmp/ui-<goal>/ にあり、.log.md に観測結果と path があるか。起動できない場合、理由と未確認が書かれているか。",
+    scope: ".graphhopper/tmp/ui-<goal>/ の画像と .graphhopper/plans/<goal>.log.md、diff が触った UI の画面。",
+  },
 ];
 
 const ANGLE_ID = /^[a-z0-9][a-z0-9-]{0,31}$/;

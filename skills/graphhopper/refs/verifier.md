@@ -68,11 +68,14 @@ return { stop: "clean", summaries: v.summaries, completed };
 
 **順序（ルール文書を変えた goal）**: `AGENTS.md`・`skills/**.md`・`src/agents.ts` を変えた goal は、`recipe: tail` の**前に** usability を済ませる（usability で文書を直すと差分が変わるため、tail は最終版で 1 回だけ）。
 
+**UI 変更があるとき**: verify の出力に `ui: true` が付く（`ui_verify.globs` に一致）。`refs/ui-verify.md` のとおりアプリを実走して `.graphhopper/tmp/ui-<goal>/` にスクショ、`.log.md` に `ui-<goal>` の観測結果を残してから `recipe: tail` へ。証拠が無いと `complete` は `ui_verify` ゲートで拒否する。
+
 **drift が返ったら**: `v.next` に従う（target=implementing なら `graphhopper_phase({ phase: "implementing" })` で戻して直し、`v.bodies` を読む。design/requirements は人間待ちで、ユーザーに確認してから resume して phase を戻す）。直したら `recipe: start` からやり直す。ルール文書を直したなら usability をやり直してから（drift を握り潰して complete はできない）。
 
 **止められたら**:
 - 差し戻し上限（`verify_drift_max`、既定 3）で pause → 止まってユーザーに聞く。続けるなら `goal(resume)`（回数は数え直す）。見直すなら resume のあと `phase({ phase: "designing" })`（resume が先）。この停止は `loop_stop_count` に数えない。
 - `stop: "record"`（`level` が返らない）→ plugin を再読み込みして `recipe: tail` をやり直す。
+- UI 実走（`ui_verify` ゲート）: `.graphhopper/tmp/ui-<goal>/` に画像 + `.log.md` に `ui-<goal>` の 1 行が必要。無ければ `refs/ui-verify.md` を実行する（省略は理由を log に書き、人間の判断で `force: true`）。
 - complete の拒否（`error:` 文字列）: usability 未記録 → 上の usability 手順で記録し直してから complete。文書を直したなら usability をやり直してから `recipe: tail`（最終版で検証し直す）。diff ゲート → `recipe: tail` をもう一度（clean を取り直す）。phase は polish のままでよい（done は complete が行う）。
 
 #### 採点基準とゲート

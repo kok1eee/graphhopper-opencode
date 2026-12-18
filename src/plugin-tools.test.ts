@@ -2153,6 +2153,7 @@ describe("plugin tool: complete ゲートの observe（design g-mwmnvx3x 判断3
         verifier: "observe",
         diff_hash: "observe",
         verifier_self_modified: "observe",
+        ui_verify: "observe",
       },
       "deadbeef",
     );
@@ -2368,5 +2369,74 @@ describe("自己申告経路と停止回数（旧 attempt ツール削除の置�
     expect(refused).not.toContain("resumed");
     const forced = textOf(await goal.execute({ action: "resume", force: true }, { sessionID: "s1" }));
     expect(forced).toContain("resumed");
+  });
+});
+
+describe("UI 実走ゲート（ui_verify）", () => {
+  const outOf = (r: unknown) => r as { output: Record<string, unknown>; content: string };
+  async function uiRoot(globs?: string[]): Promise<string> {
+    const { $ } = await import("bun");
+    const root = tmpRoot();
+    await $`git init -q ${root}`.quiet();
+    await $`git -C ${root} config user.email t@t`.quiet();
+    await $`git -C ${root} config user.name t`.quiet();
+    writeFileSync(join(root, "a.txt"), "x\n");
+    writeFileSync(join(root, ".gitignore"), ".graphhopper/\n");
+    await $`git -C ${root} add -A`.quiet();
+    await $`git -C ${root} commit -qm init`.quiet();
+    if (globs) {
+      mkdirSync(join(root, ".graphhopper"), { recursive: true });
+      writeFileSync(
+        join(root, ".graphhopper", "config.json"),
+        JSON.stringify({ ui_verify: { globs } }),
+        "utf8",
+      );
+    }
+    startGoal(root, "ui", "s1");
+    writeFileSync(join(root, "a.txt"), "y\nz\n");
+    return root;
+  }
+
+  test("globs に一致する変更があれば verify の出力に ui: true（無ければ付かない）", async () => {
+    const hit = await uiRoot(["a.txt"]);
+    const r = outOf(await opsTools(hit).get("graphhopper_verify")!.execute({ mode: "start" }, { sessionID: "s1" }));
+    expect(r.output["ui"]).toBe(true);
+    const miss = await uiRoot(["src/**/*.tsx"]);
+    const r2 = outOf(await opsTools(miss).get("graphhopper_verify")!.execute({ mode: "start" }, { sessionID: "s1" }));
+    expect(r2.output["ui"]).toBeUndefined();
+  });
+
+  test("証拠画像と log の記述が無いと complete を拒否し、揃うと通す", async () => {
+    const root = await uiRoot(["a.txt"]);
+    await seedPlan(root);
+    await verifierSet(root, { results: [{ lens: "agreement", level: "clean" }], reason: "ok" });
+    const goal = tools(root).get("graphhopper_goal")!;
+    const gid = readState(root).goal_id!;
+
+    const r1 = textOf(await goal.execute({ action: "complete" }, { sessionID: "s1" }));
+    expect(r1).toContain("証拠画像がありません");
+    expect(r1).toContain("ui-verify.md");
+
+    mkdirSync(join(root, ".graphhopper", "tmp", `ui-${gid}`), { recursive: true });
+    writeFileSync(join(root, ".graphhopper", "tmp", `ui-${gid}`, "shot.png"), "x");
+    const r2 = textOf(await goal.execute({ action: "complete" }, { sessionID: "s1" }));
+    expect(r2).toContain(".log.md");
+
+    writeFileSync(
+      join(root, ".graphhopper", "plans", `${gid}.log.md`),
+      `- ui-${gid}: 正常系 OK（tmp/ui-${gid}/shot.png）\n`,
+    );
+    const ok = textOf(await goal.execute({ action: "complete" }, { sessionID: "s1" }));
+    expect(ok).toContain("completed");
+  });
+
+  test("globs 未設定なら UI 変更でも従来どおり complete できる", async () => {
+    const root = await uiRoot(undefined);
+    await seedPlan(root);
+    await verifierSet(root, { results: [{ lens: "agreement", level: "clean" }], reason: "ok" });
+    const ok = textOf(
+      await tools(root).get("graphhopper_goal")!.execute({ action: "complete" }, { sessionID: "s1" }),
+    );
+    expect(ok).toContain("completed");
   });
 });

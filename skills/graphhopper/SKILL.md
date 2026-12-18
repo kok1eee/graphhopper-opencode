@@ -228,7 +228,7 @@ designing は**質問して合意を取る段階**。自動継続は止まる（
 ## 検証のゲートと採点基準の凍結
 
 - 採点基準（rubric）は goal 開始時に凍結され、goal 中に採点コードを直しても効かない。改ざんは `verify` が拒否する（force 無し）。
-- complete のゲートは goal 開始時の `.graphhopper/config.json` で凍結。`enforce`=拒否、`observe`=記録して通す。既定は usability / verifier / diff_hash が enforce、`verifier_self_modified` が observe。
+- complete のゲートは goal 開始時の `.graphhopper/config.json` で凍結。`enforce`=拒否、`observe`=記録して通す。既定は usability / verifier / diff_hash / ui_verify（`ui_verify.globs` が空なら無効）が enforce、`verifier_self_modified` が observe。
 - `force: true` は complete 専用で全ゲートを飛ばす（observe の記録も残らない）。
 - verifier の `severity` は任意申告。drift/clean の判定は変えない。未申告と 0 件は別。
 
@@ -269,3 +269,4 @@ designing は**質問して合意を取る段階**。自動継続は止まる（
 - eval が赤いとき: [refs/debugging.md](refs/debugging.md)（手順の目安と順序）
 - 迷いやすい落とし穴: [refs/gotchas.md](refs/gotchas.md)
 - 検証の角度・レシピ: [refs/verifier.md](refs/verifier.md) / 実装中の手順: [refs/implementing.md](refs/implementing.md)
+- UI 変更のアプリ実走（スクショと log の証拠）: [refs/ui-verify.md](refs/ui-verify.md)

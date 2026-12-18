@@ -357,7 +357,7 @@ export interface CascadeConfig {
  * enforce=拒否 / observe=記録して通す。off は用意しない（逃げ道は force）。 */
 export type GateMode = "enforce" | "observe";
 
-export type GateName = "usability" | "verifier" | "diff_hash" | "verifier_self_modified";
+export type GateName = "usability" | "verifier" | "diff_hash" | "verifier_self_modified" | "ui_verify";
 
 export type GateModes = Record<GateName, GateMode>;
 
@@ -416,6 +416,8 @@ export interface GraphhopperConfig {
   verify_drift_max: number;
   /** true ならラウンド途中で落ちた goal を起動時に pause する（既定 true） */
   loop_restart_pause: boolean;
+  /** UI 変更（glob 一致）でアプリ実走の証拠（tmp/ui-<goal>/ の画像と log）を complete に要求する。空なら無効 */
+  ui_verify?: { globs: string[] };
   /** モデルカスケード。既定無効 */
   cascade: CascadeConfig;
 }
@@ -425,6 +427,7 @@ export const DEFAULT_GATES: GateModes = {
   verifier: "enforce",
   diff_hash: "enforce",
   verifier_self_modified: "observe",
+  ui_verify: "enforce",
 };
 
 export function normalizeGates(raw: unknown): { modes: GateModes; invalid: GateName[] } {
@@ -447,6 +450,7 @@ export function normalizeGates(raw: unknown): { modes: GateModes; invalid: GateN
       verifier: pick("verifier"),
       diff_hash: pick("diff_hash"),
       verifier_self_modified: pick("verifier_self_modified"),
+      ui_verify: pick("ui_verify"),
     },
     invalid,
   };
@@ -469,6 +473,7 @@ export const DEFAULT_CONFIG: GraphhopperConfig = {
   loop_max_stalls: 3,
   loop_wait_limit_ms: 30 * 60_000,
   verify_drift_max: 3,
+  ui_verify: { globs: [] },
   loop_restart_pause: true,
   lsp_servers: [],
   cascade: {
@@ -1040,6 +1045,68 @@ function unionStrings(a?: unknown, b?: unknown): string[] | undefined {
   return merged.length > 0 ? merged : undefined;
 }
 
+/** config の ui_verify（プロジェクト上書き）。globs は文字列だけ採用 */
+function normalizeUiVerify(raw: unknown): { globs: string[] } {
+  const rec = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}) as { globs?: unknown };
+  const globs = Array.isArray(rec.globs)
+    ? rec.globs.filter((g): g is string => typeof g === "string" && g.trim().length > 0).map((g) => g.trim())
+    : [];
+  return { globs };
+}
+
+/** 単純 glob（* と ? は / 以外、** は / を跨ぐ任意列） */
+function globToRegExp(glob: string): RegExp {
+  let s = "";
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i]!;
+    if (c === "*") {
+      if (glob[i + 1] === "*") {
+        if (glob[i + 2] === "/") {
+          s += "(?:.*/)?";
+          i += 2;
+        } else {
+          s += ".*";
+          i += 1;
+        }
+      } else s += "[^/]*";
+    } else if (c === "?") s += "[^/]";
+    else s += c.replace(/[.+^$(){}|[\]\\]/g, "\\$&");
+  }
+  return new RegExp(`^${s}$`);
+}
+
+/** 変更ファイルが UI の globs に一致するか */
+export function uiTouched(files: string[], globs: string[]): boolean {
+  if (globs.length === 0 || files.length === 0) return false;
+  const res = globs.map(globToRegExp);
+  return files.some((f) => res.some((r) => r.test(f)));
+}
+
+/** UI 実走の証拠（.graphhopper/tmp/ui-<goal>/ の画像 1 枚以上 + .log.md に ui-<goal> の記述）。
+ * 揃っていれば null、無ければ理由（complete ゲートの文言に使う） */
+export function uiEvidenceMissing(root: string, goalId: string): string | null {
+  const dir = join(root, ".graphhopper", "tmp", `ui-${goalId}`);
+  let images: string[] = [];
+  try {
+    images = readdirSync(dir).filter((f) => /\.(png|jpe?g|webp|gif)$/i.test(f));
+  } catch {
+    // ディレクトリ無し
+  }
+  if (images.length === 0) {
+    return `UI 変更がありますが実走の証拠画像がありません（${dir} にスクリーンショットを 1 枚以上保存。手順: skills/graphhopper/refs/ui-verify.md）`;
+  }
+  let log = "";
+  try {
+    log = readFileSync(join(root, ".graphhopper", "plans", `${goalId}.log.md`), "utf8");
+  } catch {
+    // log 無し
+  }
+  if (!log.includes(`ui-${goalId}`)) {
+    return `実走の観測結果が .graphhopper/plans/${goalId}.log.md にありません（ui-${goalId} と正常系/異常系の結果を 1 行。手順: skills/graphhopper/refs/ui-verify.md）`;
+  }
+  return null;
+}
+
 export function readConfig(root: string): GraphhopperConfig {
   // グローバル既定 < プロジェクト上書き。agents だけは name 単位でマージする
   // （プロジェクト側で一部の subagent だけ別モデルに差し替えられるように）。
@@ -1079,6 +1146,7 @@ export function readConfig(root: string): GraphhopperConfig {
       raw.verify_drift_max ?? DEFAULT_CONFIG.verify_drift_max,
     loop_restart_pause:
       raw.loop_restart_pause ?? DEFAULT_CONFIG.loop_restart_pause,
+    ui_verify: normalizeUiVerify(raw.ui_verify),
     loop_tool_window:
       raw.loop_tool_window ?? DEFAULT_CONFIG.loop_tool_window,
     loop_tool_repeat_threshold:
