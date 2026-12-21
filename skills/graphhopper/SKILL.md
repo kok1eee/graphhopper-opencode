@@ -266,14 +266,17 @@ designing は**質問して合意を取る段階**。自動継続は止まる（
 
 `/goal` も idle で継続を積むため併用すると二重ループ。`graphhopper_goal(start/resume)` は `/goal` が active なら拒否する（`goal_conflict`）。
 
-## 同じ間違いを 2 回したら
+## 学びのループ（correct / reflect / eval）
 
-その場の修正ではなく [refs/correct.md](refs/correct.md) の手順で構造へ降ろす（アーキテクチャ → 型/lint/CI → 挙動テスト → 文書）。ルールと守り手の対応は `AGENTS.md` の「ルールと守り手」表に置く。
+- **同じ間違いを 2 回したら** → [refs/correct.md](refs/correct.md)。その場の修正ではなく構造で塞ぐ（アーキテクチャ → 型/lint/CI → 挙動テスト → 文書）。ルールと守り手の対応は `AGENTS.md` の「ルールと守り手」表に置く。
+- **セッションの学びを残すとき** → [refs/reflect.md](refs/reflect.md)。会話から長く効く学びだけを採り、既存の refs への改善案（Accepted / Rejected / Backlog）にして承認後に反映する。
+- **skill / prompt の変更を確かめるとき** → [refs/eval.md](refs/eval.md)。盲検の A/B で、事前登録した決定論チェックと rubric により promote / trim / reject を決める。機械的な修正では省略する。
 
 ## 参照
 
 - eval が赤いとき: [refs/debugging.md](refs/debugging.md)（手順の目安と順序）
 - 同じ間違いを 2 回したとき: [refs/correct.md](refs/correct.md)
+- セッションの学びを残す: [refs/reflect.md](refs/reflect.md) / skill 変更の盲検テスト: [refs/eval.md](refs/eval.md)
 - 迷いやすい落とし穴: [refs/gotchas.md](refs/gotchas.md)
 - 検証の角度・レシピ: [refs/verifier.md](refs/verifier.md) / 実装中の手順: [refs/implementing.md](refs/implementing.md)
 - UI 変更のアプリ実走（スクショと log の証拠）: [refs/ui-verify.md](refs/ui-verify.md)
