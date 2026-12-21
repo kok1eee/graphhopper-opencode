@@ -16,6 +16,7 @@ designing は**ユーザーとの質問と合意**の段階で、設計ドキュ
 | 実装後のdrift検出 | verifier（角度を選んで並列） | 合意との照合＋変更ごとに選ぶ角度 |
 | 手詰まり打開 | oracle（escalate時） | 失敗文脈を渡して助言のみ受け取る |
 | 気軽な相談 | `graphhopper-advisor`（任意） | 判断の第二意見。呼ぶかはメインが決める。stuck時はoracle（advisorで代替しない）。出力は非拘束 |
+| 設計案の並列生成 | `graphhopper-arena`（任意・designing） | 1 案に固定したくないときに N=3 で候補を出し、advisor の採点→メインが graft。手順は [refs/arena.md](refs/arena.md) |
 | repo内事実収集 | researcher（read-only） | graft-first。判断を含めない |
 | repo外公式doc | librarian（read-only） | URL・引用付き。判断を含めない |
 | 大diff整理 | simplify（route=polishのみ） | 提案のみ。適用はメイン |
@@ -52,7 +53,7 @@ goal start・`graphhopper_phase`・resume・handoff load の応答にも
 - 時間内に必ず答えること。範囲が示されていればまずそこを読み、足りなければ自分で必要な範囲に絞る
 - 判断に迷ったら、残りを読み続けず、今持っている証拠で答えること
 
-`timeoutMs` で指定できるのは最大 600 秒で、既定は 120 秒（advisor / oracle は 240 秒、
+`timeoutMs` で指定できるのは最大 600 秒で、既定は 120 秒（advisor / oracle / arena は 240 秒、
 simplify と verify の角度は 300 秒）。この上限は回収（後述）の待ち時間を含まない。
 時間切れは `[invoke: timedOut 123.4s]` の形で経過秒数つきで返り、回収の印が付いていなければ
 そのままでは回答に使えない。そのときは範囲を絞るか `timeoutMs` を上げて呼び直す。
@@ -163,6 +164,7 @@ designing は**質問して合意を取る段階**。自動継続は止まる（
     「空でない」は、雛形の括弧書きの行を除いて 8 文字以上の行が 1 つあること（守り手は 1 つ以上で足りる。各項目への付与と赤の確認は手順で守る）。
     やらないことが本当に無いなら「なし（確かめたこと: …）」のように、何を見て無いと判断したかを書く
   - 本番変更・戻せない削除・push・キー操作など「ユーザーの承認が要るもの」（この文書の同名節）は「決めたこと」に書き、implementing 中にユーザーへ確認する
+- 設計の骨格に複数の妥当な案があり 1 案に固定したくないときは、[refs/arena.md](refs/arena.md) の手順で `graphhopper-arena` を N=3 並列に呼び、`graphhopper-advisor` の採点→メインの選択→graft で決定記録を 1 本に統合してよい（任意。合意で形が 1 つに決まっているときは使わない）
 - 判断に自信がなければ `graphhopper_invoke(agent: "graphhopper-advisor")` で第二意見を取ってよい（任意）。
   prompt に決定記録と `.graphhopper/plans/<goal-id>.intent.md` の path を書き、「この 2 ファイルを Read してから答える」と明記する（要約して渡さない）
 - 要件の公式doc裏付けが必要なら `graphhopper_invoke(agent: "graphhopper-librarian")`

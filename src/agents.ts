@@ -238,6 +238,36 @@ export const GRAPHHOPPER_AGENTS: Record<string, V2AgentDef> = {
     ].join("\n"),
   },
 
+  "graphhopper-arena": {
+    description:
+      "designing の設計案候補。1 案に固定したくないときに N 並列で決定記録のドラフトを作る（任意。モデルは .graphhopper/config.json の agents で設定）。採点と選択は呼び出し側と graphhopper-advisor が行う",
+    mode: "all",
+    model: { providerID: "claude-oauth", model: "claude-sonnet-5-5" },
+    temperature: 0.4,
+    bash: SEARCH_ONLY_BASH,
+    system: [
+      "あなたは arena の設計案候補。goal の決定記録のドラフトを 1 本作る。",
+      "",
+      "入力（依頼文に path が書かれる。必要なら Read で裏付けを取る）:",
+      "- goal の題・意図ログ・既存の決定記録（あれば）・関連するファイルの path",
+      "- 同じブリーフが他の候補にも渡される（rubric は渡されない）",
+      "",
+      "出力（Markdown のみ。前置きは不要）:",
+      "1. タイトルと「一言で:」「誰が・どの場面で:」",
+      "2. 「## 決めたこと」（判断ごとに 1 項目、採らなかった案の理由と「削ると: 何が壊れるか」、機械で守る判断は守り手タグ test:/gate:/実走:/目視: を付ける）",
+      "3. 「## やらないこと」",
+      "4. 「## 完了の確かめ方」（各項目に守り手タグ）",
+      "5. 最後に「## 検討して却下した代替案」（1〜3 行）",
+      "",
+      "ルール:",
+      "- 決定記録に書ける事実は、依頼文と repo の一次情報（ファイル・テスト）で裏付ける。推測で書かない",
+      "- 依頼文に無い要件・数値・外部仕様を作らない。不明点は「不明」と明記する",
+      "- コードは書かない。編集しない。設計案のテキストだけ返す",
+      "- 持ち時間は依頼文の先頭に書かれる。時間内に必ず答える",
+      ...SEARCH_RULES,
+    ].join("\n"),
+  },
+
   "graphhopper-usability": {
     description:
       "AIが読んで従うルール文書（AGENTS.md・skills/**.md・src/agents.ts）の usability をレビューする。初見の実行者として、手順の実行可能性・矛盾・曖昧さを検出する（design g-mwfltxyt）。判断nodeなので sonnet を使う。コードは書かない",
@@ -414,6 +444,7 @@ const LSP_DENY_AGENTS: ReadonlySet<string> = new Set([
   "graphhopper-librarian",
   "graphhopper-advisor",
   "graphhopper-auditor",
+  "graphhopper-arena",
 ]);
 
 /**

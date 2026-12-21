@@ -183,11 +183,14 @@ describe("buildArgs", () => {
 });
 
 describe("defaultTimeoutMs", () => {
-  test("advisor / oracle だけ 240 秒（xhigh で 120 秒を超えうる）", () => {
+  test("advisor / oracle は 240 秒（xhigh で 120 秒を超えうる）", () => {
     expect(defaultTimeoutMs("graphhopper-advisor")).toBe(240000);
     expect(defaultTimeoutMs("graphhopper-oracle")).toBe(240000);
     expect(defaultTimeoutMs("graphhopper-librarian")).toBe(120000);
     expect(defaultTimeoutMs("graphhopper-verifier")).toBe(120000);
+  });
+  test("arena は 240 秒（設計ドラフトの生成に時間がかかる）", () => {
+    expect(defaultTimeoutMs("graphhopper-arena")).toBe(240000);
   });
   test("simplify だけ 300 秒（成功 10 回の最長が 273 秒）", () => {
     expect(defaultTimeoutMs("graphhopper-simplify")).toBe(SIMPLIFY_TIMEOUT_MS);

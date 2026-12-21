@@ -1096,13 +1096,13 @@ export function registerOpsTools(
   editor.add({
     name: "graphhopper_invoke",
     description:
-      "別モデルでsubagent相当を実行する。opencode run をspawnし stdout を返す。入れ子禁止・prompt上限12000文字・timeout既定120s（advisor/oracleは240s・simplifyは300s）・上限600s。依頼文の先頭に持ち時間と「渡された範囲だけ読み時間内に答える」を自動で足す。出力は step の完了時にまとめて来るため、長い生成でも打ち切らない。時間切れになったら同じセッションに続きを頼んで答えを回収する（+最大90s）。並列fan-out可。delayMsで起動ずらし可（429 herd回避）",
+      "別モデルでsubagent相当を実行する。opencode run をspawnし stdout を返す。入れ子禁止・prompt上限12000文字・timeout既定120s（advisor/oracle/arenaは240s・simplifyは300s）・上限600s。依頼文の先頭に持ち時間と「渡された範囲だけ読み時間内に答える」を自動で足す。出力は step の完了時にまとめて来るため、長い生成でも打ち切らない。時間切れになったら同じセッションに続きを頼んで答えを回収する（+最大90s）。並列fan-out可。delayMsで起動ずらし可（429 herd回避）",
     input: S.obj(
       {
         agent: S.str("graphhopper-* agent名（例: graphhopper-advisor）"),
         model: S.optStr("provider/model形式。省略時はconfig既定。configのmodel_allow/model_denyで拒否される場合がある"),
         prompt: S.str("lens指示＋渡し物全文（12000文字まで）"),
-        timeoutMs: S.num("タイムアウトms（既定120000。advisor/oracle は 240000・上限600000）"),
+        timeoutMs: S.num("タイムアウトms（既定120000。advisor/oracle/arena は 240000・上限600000）"),
         delayMs: S.num("起動前の待機ms（並列herd回避用。既定0・上限60000）"),
       },
       ["agent", "prompt"],

@@ -88,7 +88,7 @@ export function parseRunStream(raw: string): { text: string; usage?: RunUsage; r
 }
 import { DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, MIN_TIMEOUT_MS } from "./invoke-limits";
 export { ANGLE_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, MIN_TIMEOUT_MS } from "./invoke-limits";
-/** 判断ノードのうち effort を上げる agent（advisor / oracle）の既定 timeout。
+/** 判断ノードのうち effort を上げる agent（advisor / oracle）と設計案を書く arena の既定 timeout。
  * xhigh は既定 effort の約 2 倍の時間を使う（design g-mwjsd3om 判断2） */
 export const JUDGEMENT_AGENT_TIMEOUT_MS = 240000;
 
@@ -98,7 +98,13 @@ export const AUDITOR_TIMEOUT_MS = 600000;
 
 /** invoke の既定 timeout。判断ノードと監査は長く取る */
 export function defaultTimeoutMs(agent: string): number {
-  if (agent === "graphhopper-advisor" || agent === "graphhopper-oracle") return JUDGEMENT_AGENT_TIMEOUT_MS;
+  if (
+    agent === "graphhopper-advisor" ||
+    agent === "graphhopper-oracle" ||
+    agent === "graphhopper-arena"
+  ) {
+    return JUDGEMENT_AGENT_TIMEOUT_MS;
+  }
   if (agent === "graphhopper-simplify") return SIMPLIFY_TIMEOUT_MS;
   if (agent === "graphhopper-auditor") return AUDITOR_TIMEOUT_MS;
   return DEFAULT_TIMEOUT_MS;
