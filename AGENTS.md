@@ -23,7 +23,23 @@ global `~/.config/opencode/AGENTS.md` (CodeGraph / graft-first / rg制限) を�
 - `.opencode/` は graft・素の `rg`/`fd` に見えない (dot-dir)。探索時は `rg --hidden` / Glob を使う。
 - Go モデルで `Insufficient account funds` が出たら: env キーが stored (`auth.json`)
   より優先される。枯渇アカウントの env キーを unset して stored 個人キーを使うこと。
-- 完了報告の形（作業を見ていない人が読む）:
+## ルールと守り手
+
+同じ間違いを 2 回したら、ルールを増やす前に守り手を構造へ降ろす（手順: [refs/correct.md](skills/graphhopper/refs/correct.md)）。この表の参照先は `src/rule-table.test.ts` が検査する。
+
+| ルール | 守り手 |
+|---|---|
+| 層の import 規約を守る | test: `src/layering.test.ts` |
+| 登録ツールの表面を変えない | test: `src/tool-surface.test.ts` |
+| 文書のリンクとツール名を壊さない | test: `src/docs-consistency.test.ts` |
+| ルール表の守り手を実在させる | test: `src/rule-table.test.ts` |
+| eval と CI を green に保つ | file: `.github/workflows/ci.yml` |
+| 採点コードとハーネスを goal 中に書き換えない | file: `src/harness-guard.ts`, gate: `verifier_self_modified` |
+| 設計中の source 編集をしない | file: `.opencode/plugins/graphhopper/hooks.ts` |
+| source 編集は hash 検証付きで行う | file: `src/hashedit.ts` |
+| 完了条件に守り手を書く | file: `src/record.ts`, test: `src/record.test.ts` |
+
+## 完了報告の形（作業を見ていない人が読む）:
   - 要点から書く。結論 → 入ったもの → 注意点の順。process の自慢（何回レビューした等）を先頭に置かない。
   - 専門用語を噛み砕く。ファイル名・関数名は必要なものだけ。
   - design の path（`.graphhopper/plans/<goal>.md`）と、commit した change を書く。commit していなければ、その旨と未 commit の変更（どのファイルか）を書く。
