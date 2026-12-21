@@ -23,7 +23,7 @@ designing は**ユーザーとの質問と合意**の段階で、設計ドキュ
 
 独立した問いは並列に投げ、メインが統合する。auditor は「監査して」と頼まれた時と、外部の記事・プラクティスを渡された時にだけ呼ぶ（対象・種類・目標モデルを渡す。モデルは config 固定で invoke 指定しない。`refs/**` のレシピは提案対象外）。
 
-難易度は goal start では判定せず、implementing 移行時に 1 回だけ判定して上がる方向だけ反映する（難易度スコア 0.7 以上を hard とする。hard になると cascade の切替先が昇格し、verify の角度枠（agreement 1 + 選ぶ角度 4/2）が増える。詳細は [refs/verifier.md](refs/verifier.md)）。
+難易度は goal start では判定せず、implementing 移行時に 1 回だけ判定して上がる方向だけ反映する（難易度スコア 0.7 以上を hard とする。hard になると cascade の切替先が昇格する。verify の角度枠は easy なら選ぶ角度 1、それ以外は route により選ぶ角度 4（polish）/ 2（advisor）（いずれも agreement 1 は別枠）。詳細は [refs/verifier.md](refs/verifier.md)）。
 
 phase 案内は会話の `<context key="graphhopper-phase">` に届く（新しい値が古い値を置き換える）。見当たらないときは `graphhopper_status`。
 

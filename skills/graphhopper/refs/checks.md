@@ -3,6 +3,7 @@
 変更の形から機械的に発火条件を決め、当たった確認だけを `graphhopper_verify` の角度として
 **必ず**走らせる（角度を選ぶ役の気分に任せない）。記事 "How the Claude Code team thinks about
 verification" の reliability checklist 相当。各項目は「過去に実際に見逃した・踏んだ」ものだけを残す。
+このファイルは project root の `skills/graphhopper/refs/checks.md` を verify が読む（無ければ何もしない）。
 
 ## 書き方
 
