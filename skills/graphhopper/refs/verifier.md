@@ -91,6 +91,7 @@ return { stop: "clean", summaries: v.summaries, completed };
 
 #### simplify の適用（メインの仕事。agent は提案のみ）
 
+- simplify の diff を inline で subagent に渡さない。`graphhopper_diff_stash` の返却 path で渡す（verifier と共用。agent は shell ツール不可なので自分で diff は取れない）。
 - 各 finding を該当ファイルで Read して裏付けを取る（裏付けの無い指摘は適用しない）。
 - critical: 挙動不変・局所のみ自動適用（typo / rename / 冗長な中間変数削除）。interface・signature・新規依存は high 扱い。
 - high: 人間に確認 / medium・note: 報告のみ。

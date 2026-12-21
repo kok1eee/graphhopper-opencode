@@ -47,7 +47,7 @@ export interface V2AgentDef {
  * tier: 意味・構造 → graft（入口）→ ast-grep（構造パターン）。リテラル・1ファイル内 → path を指定した rg / native grep。
  *   tgrep は表現力が rg と同じで利点が「巨大repoでの速度」だけであり、index/serve を
  *   deny している（BYOS）以上・通常repoでは rg と等価で判定ノイズになるため tier から外した。
- *   逃走経路として SKILL.md の Gotchas にのみ記載し、allowlist には `tgrep search*` を残す
+ *   逃走経路として allowlist には `tgrep search*` を残す（巨大repo限定の任意手段）
  *   （design g-mu4wradt D4 の事後改訂）。
  * - リテラル検索は path を指定した `rg`（bash経由）か native grep。plain grep は使わない（広い探索は graft を要求される）。
  * - 同じ概念の検索を繰り返さない。Read 全文取得の直後に同じファイルへ Grep しない。
@@ -83,7 +83,7 @@ export const SEARCH_ONLY_BASH: Record<string, "allow" | "deny" | "ask"> = {
   "rg *": "allow",
   fd: "allow",
   "fd *": "allow",
-  "tgrep search*": "allow", // 逃走経路（巨大repoのみ・SKILL.md Gotchas参照）。index/serveは状態変更のためdeny
+  "tgrep search*": "allow", // 逃走経路（巨大repoのみ）。index/serveは状態変更のためdeny
   cat: "allow",
   "cat *": "allow",
   head: "allow",

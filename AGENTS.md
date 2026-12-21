@@ -17,6 +17,7 @@ global `~/.config/opencode/AGENTS.md` (CodeGraph / graft-first / rg制限) を�
 - `.opencode/` は graft・素の `rg`/`fd` に見えない (dot-dir)。探索時は `rg --hidden` / Glob を使う。
 - Go モデルで `Insufficient account funds` が出たら: env キーが stored (`auth.json`)
   より優先される。枯渇アカウントの env キーを unset して stored 個人キーを使うこと。
+- `.graphhopper/config.json` / global `graphhopper.json` を書き換えるときは tmp に書いて rename する（直書きは読み出しと race して壊れる）。
 ## ルールと守り手
 
 同じ間違いを 2 回したら、ルールを増やす前に守り手を構造へ降ろす（手順: [refs/correct.md](skills/graphhopper/refs/correct.md)）。この表の参照先は `src/rule-table.test.ts` が検査する。

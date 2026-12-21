@@ -101,6 +101,7 @@ designing は**質問して合意を取る段階**。自動継続は止まる。
 - 鍵らしき値を note に書かない（既知の形は伏せ字になる）。
 - 新しい会話では案内に従い `handoff(action: "load")`。メモの goal を検証して resume し、state とのズレを報告する（session メモは resume せず本文だけ）。
 - goal が無いときは `kind: session` のメモ。pending な別 goal のメモがあると write は error（`overwrite: true` で上書き）。
+- 1 goal 1 driver: 自動継続（idle 注入・cascade 切替）は bind したセッションだけが受ける。別セッションへ移すときは `graphhopper_handoff` で書き出すか、session_id を指定して resume で bind し直す。
 
 ## compact運用
 
@@ -148,7 +149,6 @@ designing は**質問して合意を取る段階**。自動継続は止まる。
 ## 参照
 
 - eval が赤いとき: [refs/debugging.md](refs/debugging.md)
-- 迷いやすい落とし穴: [refs/gotchas.md](refs/gotchas.md)
 - 検証の角度・レシピ: [refs/verifier.md](refs/verifier.md)
 - 実装中の手順: [refs/implementing.md](refs/implementing.md)
 - UI 変更のアプリ実走（スクショと log の証拠）: [refs/ui-verify.md](refs/ui-verify.md)
