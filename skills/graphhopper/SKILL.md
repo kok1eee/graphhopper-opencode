@@ -35,7 +35,7 @@ verify は `refs/checks.md` の diff トリガ付きチェックも最大 4 件�
 
 **polish/verify の手順は Code Mode のレシピに固定済み**（[refs/verifier.md](refs/verifier.md)）。調査・相談は `graphhopper_invoke` で同期実行できる。
 
-agent→モデル束縛はセッション開始時に凍結される。モデル割当を変えたら `bun scripts/gen-agents.ts` して opencode を再起動する。`graphhopper_invoke` の `model` は config の `model_allow`/`model_deny` で検査され、deny 一致は拒否（フォールバックしない）。高額モデルは deny に入れる。`task()` は `.opencode/agents/*.md` の焼き込み値で動き、bake 時に同じ deny で検査される（CI は `--check-policy`）。fan-out 前に最初の子のモデルを確認し、割当と違えば invoke を使う。
+agent→モデル束縛はセッション開始時に凍結される。モデル割当を変えたら `bun scripts/gen-agents.ts` して opencode を再起動する。`graphhopper_invoke` の `model` は config の `model_allow`/`model_deny` で検査され、deny 一致は拒否（フォールバックしない）。高額モデルは deny に入れる。`task()` は `.opencode/agents/*.md` の焼き込み値で動き、bake 時に同じ deny で検査される（CI は `--check-policy`）。subagent は agent 定義の `model:` で固定され、config の割当変更に追従しない（再起動で解決）。高額モデルを避けたいなら、agent 定義に model 指定のない `explore`/`general` は `task()` ではなく `graphhopper_invoke` に `model` を明示して呼ぶ。fan-out 前に最初の子のモデルを確認し、割当と違えば invoke を使う。
 
 goal 開始時の会話は `.graphhopper/plans/<goal>.intent.md` に保存される（designing 中の質疑は implementing 移行時に追記）。意図ログを読むのは `graphhopper-advisor` と agreement 角度だけ。決定記録は advisor と全角度が読む。verifier clean 後に差分を変えると `complete` は止まる（`force: true` は人間判断）。
 

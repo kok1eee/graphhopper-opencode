@@ -185,6 +185,9 @@ export function registerOpsTools(
         active.state.initial_diff_files,
       );
       const docHash = files.length > 0 ? state.hashFiles(root, files) : null;
+      if (files.length > 0 && docHash === null) {
+        return text("error: ルール文書の指紋を計算できません（読み取れないファイルがあります）");
+      }
       const result = state.setUsabilityVerdict(root, {
         level: args.level,
         reason,

@@ -2604,7 +2604,15 @@ export function hashFiles(root: string, files: string[]): string | null {
   try {
     const parts = [...files]
       .sort()
-      .map((f) => `${f}\n${readFileSync(join(root, f), "utf8")}`);
+      .map((f) => {
+        try {
+          return `${f}\n${readFileSync(join(root, f), "utf8")}`;
+        } catch (e) {
+          // 削除されたルール文書も指紋に含める（レビュー後の削除・復活を検知する）
+          if ((e as NodeJS.ErrnoException | undefined)?.code === "ENOENT") return `${f}\0deleted`;
+          throw e;
+        }
+      });
     return sha1Hex(parts.join("\n---\n"));
   } catch {
     return null;

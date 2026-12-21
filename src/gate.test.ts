@@ -91,6 +91,11 @@ describe("usabilityGateRefusal", () => {
       usabilityGateRefusal(review({ doc_hash: null }), ["AGENTS.md"], "abc"),
     ).toContain("指紋が記録されていません");
   });
+  test("現在の指紋が計算できない（null）なら拒否", () => {
+    expect(usabilityGateRefusal(review(), ["AGENTS.md"], null)).toContain(
+      "指紋を計算できません",
+    );
+  });
   test("clean / skipped で hash 一致なら通す", () => {
     expect(usabilityGateRefusal(review(), ["AGENTS.md"], "abc")).toBeNull();
     expect(

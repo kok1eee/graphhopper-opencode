@@ -322,7 +322,10 @@ export function usabilityGateRefusal(
   if (!review.doc_hash) {
     return "error: usability レビューの指紋が記録されていません。再実行して記録し直してください（force: true で完了も可）。";
   }
-  if (currentHash && review.doc_hash !== currentHash) {
+  if (!currentHash) {
+    return "error: ルール文書の指紋を計算できません（読み取れないファイルがあります）。再実行して記録し直してください（force: true で完了も可）。";
+  }
+  if (review.doc_hash !== currentHash) {
     return "error: usability レビューの後にルール文書が変わっています。再実行して記録し直してください（force: true で完了も可）。";
   }
   return null;

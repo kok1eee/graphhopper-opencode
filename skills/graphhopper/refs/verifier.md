@@ -60,23 +60,25 @@ if (typeof completed === "string" && completed.startsWith("error:")) {
 return { stop: "clean", summaries: v.summaries, completed };
 ```
 
-1. 常に `recipe: start` と `recipe: tail` を連結して貼る。start が `r.simplify` 真なら `stop: "simplify"` を return してスクリプトが終わる（tail は走らない。この return が simplify 省略の防止）。偽なら tail まで進む（route を事前に見て判断しない）
+1. 常に `recipe: start` と `recipe: tail` を連結して貼る（ルール文書を変えた goal は例外。下の「順序」）。start が `r.simplify` 真なら `stop: "simplify"` を return してスクリプトが終わる（tail は走らない。この return が simplify 省略の防止）。偽なら tail まで進む（route を事前に見て判断しない）
 2. `stop: "simplify"` で止まったら（route=polish の大diff）提案を適用する（下の「simplify の適用」。ここで編集するのでバッチが切れる）
-3. 適用後は `recipe: tail` だけを実行する
+3. 適用後は `recipe: tail` だけを実行する（ルール文書を変えた goal は usability を済ませてから。下の「順序」）
 
 `verify` は計画（今の diff の角度の組）を保存し、同じ diff 指紋のあいだは保存済みの結果と合成する。`lens` で一部だけ再実行（`tools.graphhopper_verify({ lens: ["wiring"] })`。計画に無い id はエラー）、`add` で角度を足せる。記録は `verify` が行う（旧 `verifier_set` / `router_check` は削除済み）。追い検証が走ると `v.results` に `siblings` が入る。
 
-**順序（ルール文書を変えた goal）**: `AGENTS.md`・`skills/**.md`・`src/agents.ts` を変えた goal は、`recipe: tail` の**前に** usability を済ませる（usability で文書を直すと差分が変わるため、tail は最終版で 1 回だけ）。
+**順序（ルール文書を変えた goal）**: `AGENTS.md`・`skills/**.md`・`src/agents.ts` を変えた goal は、連結せず `recipe: start` だけを実行する（`r.simplify` が真なら `stop: "simplify"` が返るので提案を適用し、偽なら何も返らないのでそのまま）→ usability → `recipe: tail` の順にする（連結すると usability の前に tail が走る。usability で文書を直したら差分が変わるので `start` からやり直す）。
 
 **UI 変更があるとき**: verify の出力に `ui: true` が付く（`ui_verify.globs` に一致）。`refs/ui-verify.md` のとおりアプリを実走して `.graphhopper/tmp/ui-<goal>/` にスクショ、`.log.md` に `ui-<goal>` の観測結果を残してから `recipe: tail` へ。証拠が無いと `complete` は `ui_verify` ゲートで拒否する。
 
-**drift が返ったら**: `v.next` に従う（target=implementing なら `graphhopper_phase({ phase: "implementing" })` で戻して直し、`v.bodies` を読む。design/requirements は人間待ちで、ユーザーに確認してから resume して phase を戻す）。直したら `recipe: start` からやり直す。ルール文書を直したなら usability をやり直してから（drift を握り潰して complete はできない）。
+**drift が返ったら**: `v.next` に従う（target=implementing なら `graphhopper_phase({ phase: "implementing" })` で戻して直し、`v.bodies` を読む。design/requirements は人間待ちで、ユーザーに確認してから resume して phase を戻す）。直したら `recipe: start` からやり直す。ルール文書を直したなら上の「順序」に従い usability もやり直してから `tail`（drift を握り潰して complete はできない）。
 
 **止められたら**:
 - 差し戻し上限（`verify_drift_max`、既定 3）で pause → 止まってユーザーに聞く。続けるなら `goal(resume)`（回数は数え直す）。見直すなら resume のあと `phase({ phase: "designing" })`（resume が先）。この停止は `loop_stop_count` に数えない。
+- `stop: "verify"`（`missing` がある）→ 不足を補って `recipe: tail` を再実行する（時間切れの角度は記録されないので、その角度だけ走り直す）。
+- `stop: "diag"`（診断が失敗・timeout）→ eval を直してから `recipe: start` からやり直す。
 - `stop: "record"`（`level` が返らない）→ plugin を再読み込みして `recipe: tail` をやり直す。
 - UI 実走（`ui_verify` ゲート）: `.graphhopper/tmp/ui-<goal>/` に画像 + `.log.md` に `ui-<goal>` の 1 行が必要。無ければ `refs/ui-verify.md` を実行する（省略は理由を log に書き、人間の判断で `force: true`）。
-- complete の拒否（`error:` 文字列）: usability 未記録 → 上の usability 手順で記録し直してから complete。文書を直したなら usability をやり直してから `recipe: tail`（最終版で検証し直す）。diff ゲート → `recipe: tail` をもう一度（clean を取り直す）。phase は polish のままでよい（done は complete が行う）。
+- complete の拒否（`error:` 文字列）: usability 未記録 → 上の usability 手順で記録し直してから complete。文書を直したなら上の「順序」に従い `start` からやり直して usability を記録し直す（最終版で検証し直す）。diff ゲート → `recipe: tail` をもう一度（clean を取り直す）。phase は polish のままでよい（done は complete が行う）。
 
 #### 採点基準とゲート
 

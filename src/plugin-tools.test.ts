@@ -179,6 +179,51 @@ describe("plugin tool: usability ゲート（design g-mwfltxyt）", () => {
       "completed",
     );
   });
+
+  test("ルール文書を削除した goal でも指紋が記録でき complete できる", async () => {
+    const { $ } = await import("bun");
+    const root = tmpRoot();
+    await $`git init -q ${root}`.quiet();
+    await $`git -C ${root} config user.email t@t`.quiet();
+    await $`git -C ${root} config user.name t`.quiet();
+    await Bun.write(`${root}/.gitignore`, ".graphhopper/\n");
+    mkdirSync(`${root}/skills/x`, { recursive: true });
+    await Bun.write(`${root}/skills/x/SKILL.md`, "# rule\n");
+    await $`git -C ${root} add -A`.quiet();
+    await $`git -C ${root} commit -qm init`.quiet();
+
+    startGoal(root, "t", "s1");
+    unlinkSync(`${root}/skills/x/SKILL.md`);
+    await seedPlan(root);
+    await verifierSet(root, { results: [{ lens: "agreement", level: "clean" }], reason: "ok" });
+
+    await opsTools(root)
+      .get("graphhopper_usability_set")!
+      .execute({ level: "clean", reason: "削除のみ" }, { sessionID: "s1" });
+    expect(getActive(root)!.state.usability_review?.doc_hash).not.toBeNull();
+    const goal = tools(root).get("graphhopper_goal");
+    expect(textOf(await goal!.execute({ action: "complete" }, { sessionID: "s1" }))).toContain(
+      "completed",
+    );
+  });
+});
+
+describe("hashFiles の削除ファイル対応", () => {
+  test("削除したファイルはマーカーでハッシュし、復活で元の値に戻る", async () => {
+    const { hashFiles } = await import("./state");
+    const root = tmpRoot();
+    mkdirSync(join(root, "skills", "x"), { recursive: true });
+    const path = join(root, "skills", "x", "SKILL.md");
+    writeFileSync(path, "# rule\n");
+    const present = hashFiles(root, ["skills/x/SKILL.md"]);
+    expect(present).not.toBeNull();
+    unlinkSync(path);
+    const deleted = hashFiles(root, ["skills/x/SKILL.md"]);
+    expect(deleted).not.toBeNull();
+    expect(deleted).not.toBe(present);
+    writeFileSync(path, "# rule\n");
+    expect(hashFiles(root, ["skills/x/SKILL.md"])).toBe(present);
+  });
 });
 
 describe("plugin tool: usability ゲートの force 迂回（design g-mwfltxyt）", () => {
