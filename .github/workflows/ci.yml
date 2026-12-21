@@ -18,3 +18,7 @@ jobs:
       - run: npx tsc --noEmit
       # repo に焼かれた catalog と cascade 設定が、commit 済みポリシーに違反しないか
       - run: bun scripts/gen-agents.ts --check-policy
+      # 仕様（.ael/）とコードの整合（禁止 import・束縛・pin）。AEL は固定版
+      - run: curl -fsSL https://ael.sh | AEL_VERSION=0.3.0 sh
+      - run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: ael check

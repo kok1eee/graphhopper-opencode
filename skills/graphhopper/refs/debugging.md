@@ -1,7 +1,7 @@
 # debugging — eval が赤いときの手順（stop-the-line）
 
 **止まる**: 次の機能に進まない。赤いまま積むと、後の修正が全部この上に乗る。
-ここでいう「赤」は、その goal の `eval_cmd`（既定は `bun test && npx tsc --noEmit`。`graphhopper_set_eval` で設定したコマンド）が失敗した状態。
+ここでいう「赤」は、その goal の `eval_cmd`（この repo の既定は `bun test && npx tsc --noEmit && ael check`。goal では `graphhopper_set_eval` で設定したコマンド）が失敗した状態。
 **証拠を残す**: 失敗したコマンド・出力の末尾・再現手順を、直す前に控える。
 
 ## 手順（目安。順序を守るのは 4→5a→5b: 原因を書く前に直さない・テストを先に落とす）
@@ -19,7 +19,7 @@
    - **5a テスト追加**: その不具合を再現するテストを足す。まだ直していないので**落ちることを確認**する
    - **5b 修正**: 根本原因を直す。テストを通すためだけの書き換え（アサーションを緩める）はしない
    - **5c 緑**: 追加したテストと関係する既存テストを通す
-6. **検証** — eval_cmd の全体（`bun test && npx tsc --noEmit` など）を通す。通ったら次の作業に戻る。
+6. **検証** — eval_cmd の全体（`bun test && npx tsc --noEmit && ael check` など）を通す。通ったら次の作業に戻る。
 
 ## graphhopper との関係
 

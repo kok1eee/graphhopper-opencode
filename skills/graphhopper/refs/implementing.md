@@ -1,5 +1,9 @@
 # implementing — 手順とレシピ
 
+## 編集前に契約を読む（AEL）
+
+編集する source ファイルは、編集前に `ael contract <file>` で owner・禁止依存・不変条件・束縛テストを確認する（owner が出るファイルが束縛対象。出なければ対象外）。ael が無ければ `brew install 0xff-ai/tap/ael`。束縛対象なら編集後に `ael check`（AGENTS.md の eval コマンドに含まれ、eval でも走る）。`.ael/` と `.ael/ael.pins` は勝手に変えず、`ael pin` も実行しない。`spec/readonly`・`drift/*` が出たら変更を戻すか、`ael diff` を人間に見せて承認を求めて止まる（question ツール）。`ael pin` / `ael check --allow-spec-edit` は承認後に人間が実行する。AEL はテストを実行しないので束縛テストは `bun test` で通す。
+
 ## 受入テストを先に（最初の実装ターン）
 
 1. 決定記録の「完了の確かめ方」から `test:` の受入テストを 1 つ選び、本体を書く前にテストを書く（新規、または既存テストの期待を変える）。守りたい振る舞いを 1 つ、最小の入力で。

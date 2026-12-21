@@ -175,6 +175,7 @@ designing は**質問して合意を取る段階**。自動継続は止まる（
 
 - 決定記録（`.graphhopper/plans/<goal-id>.md`）の「決めたこと」を実装する
 - **受入テストを先に**（最初の実装ターン）: 完了の確かめ方の `test:` を先に書き（挙動をアサートし、実装詳細でなく。または既存テストの期待を変え）、`eval_cmd` と同じコマンドを 1 回実行して**赤**を確認してから本体を書く。元から緑・既存挙動の保護だけなら理由を `.log.md` に 1 行残す。テストが現実的でないときは無理に書かず、近い確認と理由を残す。手順は [refs/implementing.md](refs/implementing.md) の先頭
+- **編集前に `ael contract <file>`**（ael が未導入なら `brew install 0xff-ai/tap/ael`。owner が出れば束縛対象。編集後は `ael check`、eval でも走る）。`.ael/` と `.ael/ael.pins` は勝手に変えない・`ael pin` は実行しない（承認は人間）。恒久契約は `.ael/`、goal の経緯は plans。手順は [refs/implementing.md](refs/implementing.md) の先頭
 - **タスクの完了は `graphhopper_todo` で申告する**（`action: "done"` / 進行中は `"start"` /
   やらないと判断したものは `"cancel"`＋`reason` 必須 / 追加は `"add"` / 一覧は `"list"`）。
   進捗タスクは任意の道具で、使うなら自分で `add` する（決定記録からは作られない）。

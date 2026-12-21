@@ -7,7 +7,8 @@ global `~/.config/opencode/AGENTS.md` (CodeGraph / graft-first / rg制限) を�
   `opencode --version` が上がったら、`package.json` の `@opencode/plugin` も同じ版に揃える。
   opencode v1 (1.18.x) でこのディレクトリを開かない
   (v1 global plugin が `.graphhopper/` を誤ランタイムで駆動する)。
-- eval: `bun test && npx tsc --noEmit` (green を維持)。
+- eval: `bun test && npx tsc --noEmit && ael check` (green を維持)。
+- 恒久的な仕様・禁止 import・不変条件は `.ael/system.k`（AEL）が単一の源（ael は Homebrew `0xff-ai/tap/ael` で導入）。編集する source ファイルは編集前に `ael contract <file>` を実行し（owner が出るファイルが束縛対象。出なければ対象外）、束縛対象なら編集後に `ael check`。`.ael/` と `.ael/ael.pins` は勝手に書き換えず `ael pin` も実行しない。`spec/readonly`・`drift/*` が出たら変更を戻すか、`ael diff` を人間に見せて承認を求めて止まる（question ツール）。`ael pin` / `ael check --allow-spec-edit` は承認後に人間が実行する。AEL はテストを実行しないので `bun test` は別に通す。意図・要件・振る舞いが正しいかは人間が確認する。
 - graphhopper ループは止まらず最後まで進める:
   - verifier が clean なら、同じターン内で `graphhopper_verify({ mode: "finish" })`（記録まで済む）→ `graphhopper_goal(complete)` まで続ける（done への遷移は complete が行う）。途中で報告して止まらない。
   - graphhopper 自身は opencode plugin のみ（graphhopper 用の MCP サーバと dynamic workflow は無い。graft 等の他 MCP は別）。
@@ -37,6 +38,7 @@ global `~/.config/opencode/AGENTS.md` (CodeGraph / graft-first / rg制限) を�
 | 採点コードとハーネスを goal 中に書き換えない | file: `src/harness-guard.ts`, gate: `verifier_self_modified` |
 | 設計中の source 編集をしない | file: `.opencode/plugins/graphhopper/hooks.ts` |
 | source 編集は hash 検証付きで行う | file: `src/hashedit.ts` |
+| 仕様とコードの整合を保つ（.ael を無断で変えない） | file: `.ael/system.k`, file: `.ael/ael.pins` |
 | 完了条件に守り手を書く | file: `src/record.ts`, test: `src/record.test.ts` |
 
 ## 完了報告の形（作業を見ていない人が読む）:

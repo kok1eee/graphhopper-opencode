@@ -26,12 +26,13 @@ Conversely, never open the v1 directory with this binary.
 - `src/` — ported state machine (pure logic) + v2 plugin wiring
 - `scripts/gen-agents.ts` — agent declaration generator (single source: `src/agents.ts`)
 - `.graphhopper/` — goal state (created on first run, gitignored except example config)
+- `.ael/` — AEL spec (components, forbidden imports, invariants bound to code/tests); `ael check` verifies it
 - `graft/` — repo context-graph cache (gitignored, regenerable)
 
 ## Operations
 
 ```sh
-bun test && npx tsc --noEmit   # eval (must stay green)
+bun test && npx tsc --noEmit && ael check   # eval (must stay green)
 ```
 
 Model assignment (who runs on what) lives in two tables, global

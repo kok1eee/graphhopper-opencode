@@ -1,0 +1,89 @@
+{
+  "entities": {
+    "invariant.decision_record_guard": {
+      "verifier_files": {
+        "src/record.test.ts": {
+          "content_hash": "b82c595740ebe8aca81265ec914dd6650d862a075c4ccb198fa38b023c90b8d2"
+        }
+      }
+    },
+    "invariant.fast_eval_advisory": {
+      "verifier_files": {
+        "src/fast-eval.test.ts": {
+          "content_hash": "d79342196618babd4e07cbead9c756df1567e3ce469effa20e61d8e45c3379fc"
+        }
+      }
+    },
+    "invariant.harness_integrity": {
+      "verifier_files": {
+        "src/harness-guard.test.ts": {
+          "content_hash": "b16543f80e023c9a9a5d4370eb32464563d91babc648eba1348160cc208b4c1c"
+        }
+      }
+    },
+    "invariant.pure_layers": {
+      "verifier_files": {
+        "src/layering.test.ts": {
+          "content_hash": "6ca05dbbb5e756715389ad0691cca69955d314c232bc694fced4673f2b02d6fb"
+        }
+      }
+    },
+    "invariant.tool_surface_stable": {
+      "verifier_files": {
+        "src/tool-surface.test.ts": {
+          "content_hash": "c52b57e540735c59cade9b0941737364b8d5fe91fab3a2c7920dc85ec0368f11"
+        }
+      }
+    },
+    "invariant.ui_evidence_gate": {
+      "verifier_files": {
+        "src/ui-verify.test.ts": {
+          "content_hash": "5cbf3cd27e93421b62ec78f37b4bfb42b22f4b4636f3008c5fb456e62468bdf9"
+        }
+      }
+    },
+    "operation.core::check_decision_record": {
+      "signatures": {
+        "src::record::checkDecisionRecord": {
+          "file": "src/record.ts",
+          "signature_hash": "329b3f4c3a404175b2ac473165d6a168329e4e0a78a7a82af1947703576f32b3"
+        }
+      },
+      "verifier_files": {
+        "src/record.test.ts": {
+          "content_hash": "b82c595740ebe8aca81265ec914dd6650d862a075c4ccb198fa38b023c90b8d2"
+        }
+      }
+    },
+    "operation.core::harness_fingerprint": {
+      "signatures": {
+        "src::harness-guard::harnessCodeHash": {
+          "file": "src/harness-guard.ts",
+          "signature_hash": "3a5faccbfac1d7ac36a862f5510fc02b5a281204163810d7d1fbcf662d8f070c"
+        }
+      },
+      "verifier_files": {
+        "src/harness-guard.test.ts": {
+          "content_hash": "b16543f80e023c9a9a5d4370eb32464563d91babc648eba1348160cc208b4c1c"
+        }
+      }
+    },
+    "operation.plugin::register_tools": {
+      "signatures": {
+        ".opencode::plugins::graphhopper::tools-core::registerCoreTools": {
+          "file": ".opencode/plugins/graphhopper/tools-core.ts",
+          "signature_hash": "76a046d935e8e24149759fa65e4b03ce9a27cd724741b9336041f57057b72c3c"
+        },
+        ".opencode::plugins::graphhopper::tools-ops::registerOpsTools": {
+          "file": ".opencode/plugins/graphhopper/tools-ops.ts",
+          "signature_hash": "64e94e3d5d4ebb36e1be86d6d09a98cf6bbc058272d8bf802d96cdbc542f3d80"
+        }
+      },
+      "verifier_files": {
+        "src/tool-surface.test.ts": {
+          "content_hash": "c52b57e540735c59cade9b0941737364b8d5fe91fab3a2c7920dc85ec0368f11"
+        }
+      }
+    }
+  }
+}
