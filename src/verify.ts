@@ -192,18 +192,19 @@ export function extractJsonBlock(text: string): Record<string, unknown> | null {
 export type SeverityCounts = state.VerifierSeverityCounts;
 const ZERO_SEVERITY: SeverityCounts = { must_fix: 0, should_fix: 0, nit: 0, pre_existing: 0 };
 
-/** level を持つ最初の json フェンスを採る（判定は本文より先に出させる） */
+/** level を持つ最後の json フェンスを採る（冒頭で契約の例を復唱されても誤読しない） */
 export function extractVerdictBlock(text: string): Record<string, unknown> | null {
   const re = /```json\s*\n([\s\S]*?)```/g;
+  let found: Record<string, unknown> | null = null;
   for (let m = re.exec(text); m; m = re.exec(text)) {
     try {
       const v = JSON.parse(m[1] ?? "") as unknown;
-      if (v && typeof v === "object" && !Array.isArray(v) && "level" in v) return v as Record<string, unknown>;
+      if (v && typeof v === "object" && !Array.isArray(v) && "level" in v) found = v as Record<string, unknown>;
     } catch {
       // 壊れたフェンスは飛ばす
     }
   }
-  return null;
+  return found;
 }
 
 /** 判定の json フェンス規約（prompt に足す。パースは parseLensVerdict） */

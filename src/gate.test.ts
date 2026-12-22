@@ -24,6 +24,8 @@ describe("isPolicyDocPath", () => {
     expect(isPolicyDocPath("skills/graphhopper/SKILL.md")).toBe(true);
     expect(isPolicyDocPath("skills/x/refs/y.md")).toBe(true);
     expect(isPolicyDocPath("src/agents.ts")).toBe(true);
+    expect(isPolicyDocPath("src/prompts.ts")).toBe(true);
+    expect(isPolicyDocPath("src/ponytail-rules.ts")).toBe(true);
   });
   test("生成物・docs・plan は対象外", () => {
     expect(isPolicyDocPath(".opencode/agents/graphhopper-verifier.md")).toBe(false);

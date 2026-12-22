@@ -23,19 +23,30 @@ designing は**ユーザーとの質問と合意**の段階で、設計ドキュ
 
 独立した問いは並列に投げ、メインが統合する。auditor は「監査して」と頼まれた時と、外部の記事・プラクティスを渡された時にだけ呼ぶ（対象・種類・目標モデルを渡す。モデルは config 固定で invoke 指定しない。`refs/**` のレシピは提案対象外）。
 
-難易度は goal start では判定せず、implementing 移行時に 1 回だけ判定して上がる方向だけ反映する（難易度スコア 0.7 以上を hard とする。hard になると cascade の切替先が昇格する。verify の角度枠は easy なら選ぶ角度 1、それ以外は route により選ぶ角度 4（polish）/ 2（advisor）（いずれも agreement 1 は別枠）。詳細は [refs/verifier.md](refs/verifier.md)）。
+難易度は goal start では判定せず、implementing 移行時に 1 回だけ判定して上がる方向だけ反映する。詳細は [refs/verifier.md](refs/verifier.md)。
+
+- 難易度スコア 0.7 以上を hard とし、hard になると cascade の切替先が昇格する。
+- verify の角度枠は easy なら選ぶ角度 1、それ以外は route により 4（polish）/ 2（advisor）。いずれも agreement 1 は別枠。
 
 phase 案内は会話の `<context key="graphhopper-phase">` に届く（新しい値が古い値を置き換える）。見当たらないときは `graphhopper_status`。
 
 **opencode の呼び出し経路**: `task()`/`subagent` は TUI からは呼べるが **`execute` のカタログには無い**。判定を待って記録する経路は `graphhopper_verify`（角度ごとに `opencode run` を待つ）か `graphhopper_invoke`（1件ずつ）を使う。
 
-`timeoutMs` は最大 600 秒、既定 120 秒（advisor / oracle / arena は 240 秒、simplify と verify の角度は 300 秒。回収待ちは含まない）。時間切れは `[invoke: timedOut 123.4s]` で返り、`graphhopper_invoke` は同じセッションから最大 90 秒回収する（`[invoke: 時間切れのあと、同じセッションから回収した…]` が付き、読めた範囲だけなので未確認を含む。verify の角度は回収しない）。そのときは範囲を絞るか `timeoutMs` を上げて呼び直す。
+`timeoutMs` は最大 600 秒、既定 120 秒（advisor / oracle / arena は 240 秒、simplify と verify の角度は 300 秒。回収待ちは含まない）。
+
+- 時間切れは `[invoke: timedOut 123.4s]` で返り、`graphhopper_invoke` は同じセッションから最大 90 秒回収する（読めた範囲だけなので未確認を含む。verify の角度は回収しない）。
+- 時間切れのときは範囲を絞るか `timeoutMs` を上げて呼び直す。
 
 verify は `refs/checks.md` の diff トリガ付きチェックも最大 4 件実行する。
 
 **polish/verify の手順は Code Mode のレシピに固定済み**（[refs/verifier.md](refs/verifier.md)）。調査・相談は `graphhopper_invoke` で同期実行できる。
 
-agent→モデル束縛はセッション開始時に凍結される。モデル割当を変えたら `bun scripts/gen-agents.ts` して opencode を再起動する。`graphhopper_invoke` の `model` は config の `model_allow`/`model_deny` で検査され、deny 一致は拒否（フォールバックしない）。高額モデルは deny に入れる。`task()` は `.opencode/agents/*.md` の焼き込み値で動き、bake 時に同じ deny で検査される（CI は `--check-policy`）。subagent は agent 定義の `model:` で固定され、config の割当変更に追従しない（再起動で解決）。高額モデルを避けたいなら、agent 定義に model 指定のない `explore`/`general` は `task()` ではなく `graphhopper_invoke` に `model` を明示して呼ぶ。fan-out 前に最初の子のモデルを確認し、割当と違えば invoke を使う。
+agent→モデル束縛はセッション開始時に凍結される。モデル割当を変えたら `bun scripts/gen-agents.ts` して opencode を再起動する。
+
+- `graphhopper_invoke` の `model` は config の `model_allow`/`model_deny` で検査され、deny 一致は拒否（フォールバックしない）。高額モデルは deny に入れる。
+- `task()` は `.opencode/agents/*.md` の焼き込み値で動き、bake 時に同じ deny で検査される（CI は `--check-policy`）。subagent は agent 定義の `model:` で固定され、config の割当変更に追従しない（再起動で解決）。
+- 高額モデルを避けたいなら、agent 定義に model 指定のない `explore`/`general` は `task()` ではなく `graphhopper_invoke` に `model` を明示して呼ぶ。
+- fan-out 前に最初の子のモデルを確認し、割当と違えば invoke を使う。
 
 goal 開始時の会話は `.graphhopper/plans/<goal>.intent.md` に保存される（designing 中の質疑は implementing 移行時に追記）。意図ログを読むのは `graphhopper-advisor` と agreement 角度だけ。決定記録は advisor と全角度が読む。verifier clean 後に差分を変えると `complete` は止まる（`force: true` は人間判断）。
 
@@ -109,7 +120,7 @@ designing は**質問して合意を取る段階**。自動継続は止まる。
 
 ## 検証のゲートと採点基準の凍結
 
-- 採点基準と complete のゲートは goal 開始時に凍結される（改ざんは verify が拒否する。complete のゲートは `.graphhopper/config.json` の `gates` で `enforce`=拒否 / `observe`=記録して通す）。`force: true` は complete 専用で全ゲートを飛ばし、observe の記録も残らない。
+- 採点基準と complete のゲートは goal 開始時に凍結される（改ざんは verify が拒否する。complete のゲートは `.graphhopper/config.json` の `gates` で `enforce`=拒否 / `observe`=記録して通す）。`force: true` は complete と resume で使える（complete では全ゲートを飛ばし、observe の記録も残らない。resume では pause を解除する）。
 - verifier の `severity` は任意申告で判定は変えない。ハーネスの指紋は goal 開始時に凍結し、変更は `verifier_self_modified` で記録する。
 
 ## ユーザーの承認が要るもの

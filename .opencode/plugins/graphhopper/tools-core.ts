@@ -391,11 +391,10 @@ export function registerCoreTools(
               if (r) return text(r);
             }
           }
-          // 検証後の変更検知（design g-mwd3n5bo）。両方の指紋が取れて不一致なら止める
+          // 検証後の変更検知（design g-mwd3n5bo）。検証時の指紋があり現在が取れない（null）なら止める（fail-closed）
           const currentHash = await state.computeDiffHash($, root, baseline);
           const verifiedHash = a.state.last_verifier?.diff_hash ?? null;
-          const mismatch =
-            !!currentHash && !!verifiedHash && currentHash !== verifiedHash;
+          const mismatch = !!verifiedHash && currentHash !== verifiedHash;
           if (mismatch) {
             const r = gate(
               "diff_hash",

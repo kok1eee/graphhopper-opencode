@@ -19,6 +19,10 @@ jobs:
       # repo に焼かれた catalog と cascade 設定が、commit 済みポリシーに違反しないか
       - run: bun scripts/gen-agents.ts --check-policy
       # 仕様（.ael/）とコードの整合（禁止 import・束縛・pin）。AEL は固定版
-      - run: curl -fsSL https://ael.sh | AEL_VERSION=0.3.0 sh
+      # インストーラ自体も差し替えを検知できるよう sha256 で固定する
+      - run: |
+          curl -fsSL https://ael.sh -o /tmp/ael-install.sh
+          echo "c293018b60847490d25e2836fc77cfacec19bf9094653d9f41dcaab19160eb14  /tmp/ael-install.sh" | sha256sum -c -
+          AEL_VERSION=0.3.0 sh /tmp/ael-install.sh
       - run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: ael check

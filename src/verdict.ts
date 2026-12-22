@@ -72,7 +72,7 @@ export function checkVerifierResults(
   opts?: { plan?: AnglePlan | null; diffHash?: string | null },
 ): string | null {
   if (!Array.isArray(results) || results.length === 0) {
-    return "error: results が空です。graphhopper_verify は、verifier（graphhopper_verify）を実際に呼んだ後にしか記録できません（self-graded完了を防ぐための機械的ゲート）。";
+    return "error: results が空です。verifier の結果は、実際に graphhopper_verify を呼んだ後にしか記録できません（self-graded完了を防ぐための機械的ゲート）。";
   }
   const seen = new Set<string>();
   for (const r of results) {
@@ -112,7 +112,7 @@ export function checkVerifierResults(
     return "error: 今の diff の検証計画がありません。graphhopper_verify を呼んでから記録してください";
   }
   if (!opts?.diffHash || plan.diff_hash !== opts.diffHash) {
-    return "error: 検証計画が今の diff と違います（検証後に編集された）。diag → diff_stash → graphhopper_verify をやり直してください";
+    return "error: 検証計画が今の diff と違います（検証後に編集された）。graphhopper_verify をやり直してください";
   }
   const planned = new Set(plan.entries.map((e) => e.id));
   for (const id of planned) {
@@ -128,8 +128,8 @@ export function checkVerifierResults(
  * 前提: checkVerifierResults で検証済み（非空・既知lens・重複なし・
  * drift に target 必須）。「confidence高 & severity high/critical のみ採用」
  * というメインの裁量だった基準をコード化したもの:
- * - 1つでも drift → 全体 drift。target は `implementing` を優先
- *   （即時巻き戻し可能な唯一の行き先）、無ければ先頭の drift target。
+ * - 1つでも drift → 全体 drift。target は上流（requirements > design > implementing）を優先
+ *   （設計・要件の drift は実装を直しても消えないため）。
  * - 全 clean → clean (target null)。 */
 export function aggregateVerdicts(results: VerifierResult[]): {
   level: VerdictLevel;
@@ -137,9 +137,8 @@ export function aggregateVerdicts(results: VerifierResult[]): {
 } {
   const drifts = results.filter((r) => r.level === "drift");
   if (drifts.length === 0) return { level: "clean", target: null };
-  const impl = drifts.find((r) => r.target === "implementing");
-  return {
-    level: "drift",
-    target: (impl ?? drifts[0])?.target ?? null,
-  };
+  for (const t of ["requirements", "design", "implementing"] as const) {
+    if (drifts.some((r) => r.target === t)) return { level: "drift", target: t };
+  }
+  return { level: "drift", target: drifts[0]?.target ?? null };
 }

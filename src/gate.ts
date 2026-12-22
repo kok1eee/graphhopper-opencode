@@ -1,7 +1,7 @@
 /**
  * gate — design gate・hash検証editの純粋関数＋本体。
  *
- * src/index.ts（plugin entry）から分離したモジュール。
+ * .opencode/plugins/graphhopper/index.ts（plugin entry）から分離したモジュール。
  * 背景: opencodeのplugin loaderはentry moduleの全export値を走査し、
  * 関数でない値（{server}オブジェクトでもない値）があると
  * "Plugin export is not a function" でplugin全体のloadに失敗する。
@@ -89,8 +89,6 @@ export function phaseGuideText(active: state.ActiveLoop | null, sessionID: strin
  * 相談は同期の graphhopper_invoke で行う（task() だと同じターンで助言を受け取れない）。 */
 export const ORACLE_ASK =
   "graphhopper_invoke(agent: 'graphhopper-oracle') に相談せよ。これまでの失敗試行（何を試して何が起きたか）を prompt に渡すこと。";
-
-/* （旧buildJevPromptは削除。入口判定は decision.ts のdecideRouteに集約。自動実行は廃止し手動のみ） */
 
 /* design gate・信号A計数の対象tool（D2a/D2b）。before/after両hookで共有する
  * 単一の真実源。3名のいずれかが漏れると新tool経由でgate/stuck検知が
@@ -274,6 +272,7 @@ export function isPolicyDocPath(filePath: string): boolean {
   if (/(^|\/)AGENTS\.md$/.test(p)) return true;
   if (/(^|\/)skills\/(?:[^/]+\/)*[^/]+\.md$/.test(p)) return true;
   if (/(^|\/)src\/agents\.ts$/.test(p)) return true;
+  if (/(^|\/)src\/(?:prompts|ponytail-rules)\.ts$/.test(p)) return true;
   return false;
 }
 

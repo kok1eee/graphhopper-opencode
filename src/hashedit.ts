@@ -1,6 +1,6 @@
 /**
  * hash検証付きeditの純粋関数（T3）。
- * IO（read/write）は src/index.ts 側。ここは testable な純粋ロジックのみ。
+ * IO（read/write）は src/gate.ts の runGraphhopperEdit 側。ここは testable な純粋ロジックのみ。
  *
  * hash比較対象は sha1 単独。size/mtime は表示用（mtime比較はtouchで誤拒否するため使わない）。
  */

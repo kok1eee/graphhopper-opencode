@@ -7,7 +7,7 @@ global `~/.config/opencode/AGENTS.md` (CodeGraph / graft-first / rg制限) を�
   `opencode --version` が上がったら、`package.json` の `@opencode/plugin` も同じ版に揃える。
   opencode v1 (1.18.x) でこのディレクトリを開かない
   (v1 global plugin が `.graphhopper/` を誤ランタイムで駆動する)。
-- eval: `bun test && npx tsc --noEmit && ael check` (green を維持)。
+- eval: `bun test && npx tsc --noEmit && bun scripts/gen-agents.ts --check-policy && ael check` (green を維持)。
 - 恒久的な仕様・禁止 import・不変条件は `.ael/system.k`（AEL。ael は Homebrew `0xff-ai/tap/ael` で導入）。編集する source は編集前に `ael contract <file>`（owner が出れば束縛対象）、束縛対象は編集後に `ael check`。`.ael/` と `.ael/ael.pins` は勝手に書き換えず `ael pin` も実行しない。`spec/readonly`・`drift/*` が出たら変更を戻すか、`ael diff` を人間に見せて question ツールで承認を求めて止まる。`ael pin` / `ael check --allow-spec-edit` は承認後に人間が実行する。AEL はテストを実行しないので `bun test` は別に通す。
 - graphhopper ループは止まらず最後まで進める: verifier が clean なら同じターン内で `graphhopper_verify({ mode: "finish" })`（記録まで済む）→ `graphhopper_goal(complete)` まで続ける（done への遷移は complete が行う）。
 - `Unknown tool ...` のようなツール呼び出しエラーは作業の失敗ではない。止まらず、呼び方を直して同じ操作をやり直す。

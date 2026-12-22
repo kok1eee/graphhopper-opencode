@@ -235,7 +235,15 @@ describe("完了ゲートの抜け道", () => {
   });
 
   test("clean の後に決定記録を書き換えると complete が拒否される", async () => {
+    const { $ } = await import("bun");
     const root = tmpRoot();
+    await $`git init -q ${root}`.quiet();
+    await $`git -C ${root} config user.email t@t`.quiet();
+    await $`git -C ${root} config user.name t`.quiet();
+    await Bun.write(`${root}/.gitignore`, ".graphhopper/\n");
+    await Bun.write(`${root}/a.txt`, "a\n");
+    await $`git -C ${root} add -A`.quiet();
+    await $`git -C ${root} commit -qm init`.quiet();
     const g = startGoal(root, "t", "s1").goal;
     await seedPlan(root);
     await verifierSet(root, { results: [{ lens: "agreement", level: "clean" }], reason: "ok" });
@@ -453,6 +461,21 @@ describe("plugin tool: complete の diff hash ゲート（design g-mwd3n5bo）",
     const done = events.find((e) => e.type === "goal_complete");
     expect(done?.forced).toBe(true);
     expect(done?.diff_gate).toBe("forced");
+  });
+
+  test("検証時の diff_hash があるのに現在の指紋が取れない（null）なら拒否（fail-closed）", async () => {
+    const root = tmpRoot();
+    startGoal(root, "t", "s1");
+    setVerifierVerdict(root, {
+      level: "clean",
+      reason: "ok",
+      target: null,
+      lens: ["general"],
+      diff_hash: "0123456789abcdef0123456789abcdef01234567",
+    });
+    const t = tools(root).get("graphhopper_goal");
+    const out = await t!.execute({ action: "complete" }, { sessionID: "s1" });
+    expect(textOf(out)).toContain("検証後に差分が変わっています");
   });
 
   test("VCS が無い環境ではゲートは素通りする（fail-open）", async () => {

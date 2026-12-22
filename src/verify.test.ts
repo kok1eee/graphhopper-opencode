@@ -169,6 +169,20 @@ describe("severity の読み取り（design g-mwmnvx3x 判断4）", () => {
     });
   });
 
+  test("例のフェンスを先に置いても最後の判定フェンスを採る", () => {
+    const out = [
+      '```json\n{"level":"clean","summary":"契約の例"}\n```',
+      "本文",
+      '```json\n{"level":"drift","target":"implementing","summary":"本当の判定"}\n```',
+    ].join("\n");
+    const r = parseLensVerdict(out);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.verdict.level).toBe("drift");
+      expect(r.verdict.summary).toBe("本当の判定");
+    }
+  });
+
   test("欠落・空オブジェクトは未申告（undefined）で、0 件と区別する", () => {
     const none = parseLensVerdict(verdict({}));
     expect(none.ok).toBe(true);

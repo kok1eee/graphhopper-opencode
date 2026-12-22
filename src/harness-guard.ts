@@ -13,6 +13,10 @@ export const HARNESS_FILES = [
   ".opencode/plugins/graphhopper/tools-ops.ts",
   ".opencode/plugins/graphhopper/index.ts",
   "src/gate.ts",
+  "src/state.ts",
+  "src/verdict-record.ts",
+  "src/record.ts",
+  "src/harness-guard.ts",
 ] as const;
 
 /** 監視対象ファイルの内容の sha1（欠落は空文字として計算。読めなくても throw しない） */

@@ -1086,14 +1086,20 @@ describe("verifier集約 aggregateVerdicts / checkVerifierResults", () => {
     ).toEqual({ level: "drift", target: "design" });
   });
 
-  test("混在時はimplementingを優先", () => {
+  test("混在時は上流（requirements > design > implementing）を優先", () => {
     expect(
       aggregateVerdicts([
         { lens: "requirement", level: "drift", target: "design" },
         { lens: "behavior", level: "drift", target: "implementing" },
         { lens: "progress", level: "clean" },
       ]),
-    ).toEqual({ level: "drift", target: "implementing" });
+    ).toEqual({ level: "drift", target: "design" });
+    expect(
+      aggregateVerdicts([
+        { lens: "requirement", level: "drift", target: "requirements" },
+        { lens: "behavior", level: "drift", target: "design" },
+      ]),
+    ).toEqual({ level: "drift", target: "requirements" });
   });
 
   test("advisor単発（general 1件）", () => {
