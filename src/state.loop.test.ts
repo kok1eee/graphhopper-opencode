@@ -1338,7 +1338,7 @@ describe("遷移合法性（program-side flow gate）", () => {
     expect(isLegalPhaseTransition("designing", "implementing")).toBe(true);
     expect(isLegalPhaseTransition("implementing", "polish")).toBe(true);
     expect(isLegalPhaseTransition("polish", "implementing")).toBe(true);
-    expect(isLegalPhaseTransition("polish", "done")).toBe(true);
+    expect(isLegalPhaseTransition("polish", "done")).toBe(false);
     expect(isLegalPhaseTransition("designing", "designing")).toBe(true);
   });
 

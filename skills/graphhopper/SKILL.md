@@ -91,7 +91,7 @@ designing は**質問して合意を取る段階**。自動継続は止まる。
 
 ### done
 
-- clean が記録されていれば `graphhopper_goal(action: "complete")` を呼ぶ（done への遷移は complete が行う。`phase(done)` を先に呼ぶと、complete が拒否されたとき戻れない）。
+- clean が記録されていれば `graphhopper_goal(action: "complete")` を呼ぶ（done への遷移は complete だけが行う。`phase(done)` は拒否される）。
 
 ## handoff（進捗メモで新しい会話へ引き継ぐ）
 

@@ -134,6 +134,8 @@ export interface VerifierVerdict {
   /** 検証した差分の sha1（design g-mwd3n5bo）。null/欠測＝計算不能。
    * complete 時に現在の差分と照合し、変わっていれば再検証を要求する */
   diff_hash?: string | null;
+  /** 検証時の決定記録の sha1。欠測は照合しない（旧 verdict 互換） */
+  design_hash?: string | null;
   /** lens ごとの重要度の件数（design g-mwmnvx3x 判断4）。undefined＝未申告。
    * 同じ要素を lens をまたいで重複計上しうるので合計は「延べ」で出す */
   severity?: VerifierSeverityEntry[];
@@ -521,6 +523,15 @@ export function globalConfigPath(): string {
 
 function historyPath(root: string): string {
   return join(dir(root), "history.jsonl");
+}
+
+/** 決定記録の sha1（読めなければ null） */
+export function planHash(root: string, goalId: string): string | null {
+  try {
+    return sha1Hex(readFileSync(planPath(root, goalId), "utf8"));
+  } catch {
+    return null;
+  }
 }
 
 export function planPath(root: string, goalId: string): string {
@@ -1978,7 +1989,7 @@ export function clearCascadeState(root: string): void {
 export const LEGAL_TRANSITIONS: Record<Phase, Phase[]> = {
   designing: ["designing", "implementing"],
   implementing: ["implementing", "polish", "designing"],
-  polish: ["polish", "implementing", "done", "designing"],
+  polish: ["polish", "implementing", "designing"],
   done: ["done"],
 };
 
@@ -2061,6 +2072,8 @@ export function setPhaseChecked(
     state: {
       phase,
       ...phaseResetFields(),
+      // designing へ巻き戻したら clean は無効（決定記録を直すなら再検証が要る）
+      ...(phase === "designing" && before?.state.phase !== "designing" ? { last_verifier: null } : {}),
       ...(notes !== undefined ? { notes } : {}),
     },
   }));

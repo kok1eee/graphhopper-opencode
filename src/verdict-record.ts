@@ -80,6 +80,7 @@ export async function recordVerifierVerdict(
     model: opts.model,
     models: results.map((r) => r.model ?? opts.model ?? null),
     diff_hash: diffHash,
+    design_hash: active ? state.planHash(root, active.goal.id) : null,
     severity: severityEntries,
   });
   /* severity の矛盾（clean なのに must-fix）は記録だけ（判定は変えない） */

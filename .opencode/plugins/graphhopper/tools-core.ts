@@ -381,6 +381,16 @@ export function registerCoreTools(
             );
             if (r) return text(r);
           }
+          {
+            const vh = a.state.last_verifier?.design_hash;
+            if (vh && vh !== state.planHash(root, a.goal.id)) {
+              const r = gate(
+                "diff_hash",
+                "error: 検証後に決定記録が変わっています。graphhopper_verify({mode:finish}) で再検証してから complete してください。",
+              );
+              if (r) return text(r);
+            }
+          }
           // 検証後の変更検知（design g-mwd3n5bo）。両方の指紋が取れて不一致なら止める
           const currentHash = await state.computeDiffHash($, root, baseline);
           const verifiedHash = a.state.last_verifier?.diff_hash ?? null;

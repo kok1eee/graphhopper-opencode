@@ -208,6 +208,50 @@ describe("plugin tool: usability ゲート（design g-mwfltxyt）", () => {
   });
 });
 
+describe("完了ゲートの抜け道", () => {
+  test("polish から phase(done) は拒否される", async () => {
+    const root = tmpRoot();
+    const g = startGoal(root, "t", "s1").goal;
+    writeFileSync(planPath(root, g.id), DESIGN_WITH_TASKS, "utf8");
+    const phase = tools(root).get("graphhopper_phase")!;
+    await phase.execute({ phase: "implementing" }, { sessionID: "s1" });
+    await phase.execute({ phase: "polish" }, { sessionID: "s1" });
+    const out = textOf(await phase.execute({ phase: "done" }, { sessionID: "s1" }));
+    expect(out).toContain("非法遷移");
+    expect(readState(root).phase).toBe("polish");
+  });
+
+  test("designing へ巻き戻すと last_verifier が消える", async () => {
+    const root = tmpRoot();
+    const g = startGoal(root, "t", "s1").goal;
+    writeFileSync(planPath(root, g.id), DESIGN_WITH_TASKS, "utf8");
+    await seedPlan(root);
+    await verifierSet(root, { results: [{ lens: "agreement", level: "clean" }], reason: "ok" });
+    expect(readState(root).last_verifier).not.toBeNull();
+    const phase = tools(root).get("graphhopper_phase")!;
+    await phase.execute({ phase: "implementing" }, { sessionID: "s1" });
+    await phase.execute({ phase: "designing" }, { sessionID: "s1" });
+    expect(readState(root).last_verifier).toBeNull();
+  });
+
+  test("clean の後に決定記録を書き換えると complete が拒否される", async () => {
+    const root = tmpRoot();
+    const g = startGoal(root, "t", "s1").goal;
+    await seedPlan(root);
+    await verifierSet(root, { results: [{ lens: "agreement", level: "clean" }], reason: "ok" });
+    const orig = readFileSync(planPath(root, g.id), "utf8");
+    writeFileSync(planPath(root, g.id), orig + "\n書き換え\n", "utf8");
+    const goal = tools(root).get("graphhopper_goal")!;
+    expect(textOf(await goal.execute({ action: "complete" }, { sessionID: "s1" }))).toContain(
+      "決定記録が変わっています",
+    );
+    writeFileSync(planPath(root, g.id), orig, "utf8");
+    expect(textOf(await goal.execute({ action: "complete" }, { sessionID: "s1" }))).toContain(
+      "completed",
+    );
+  });
+});
+
 describe("hashFiles の削除ファイル対応", () => {
   test("削除したファイルはマーカーでハッシュし、復活で元の値に戻る", async () => {
     const { hashFiles } = await import("./state");
