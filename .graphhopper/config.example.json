@@ -6,12 +6,12 @@
   ],
   "cascade": {
     "baseline": "opencode-go/deepseek-v4.1-flash",
-    "escalate": "claude-oauth/claude-sonnet-5-5",
-    "expert": "claude-oauth/claude-opus-5-5",
+    "escalate": "claude-oauth/claude-sonnet-5-6",
+    "expert": "claude-oauth/claude-opus-5-6",
     "agents": {
       "quality": {
-        "graphhopper-verifier": "claude-oauth/claude-sonnet-5-5",
-        "graphhopper-simplify": "claude-oauth/claude-sonnet-5-5"
+        "graphhopper-verifier": "claude-oauth/claude-sonnet-5-6",
+        "graphhopper-simplify": "claude-oauth/claude-sonnet-5-6"
       }
     }
   },

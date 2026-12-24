@@ -1,7 +1,7 @@
 ---
 description: "気軽な相談専用。designing で判断の第二意見を取りたいときに使う（任意。モデルは .graphhopper/config.json の agents で設定）。stuck時はgraphhopper-oracle（advisorで代替しない）。最終決定は呼び出し側"
 mode: all
-model: "claude-oauth/claude-opus-5-5#xhigh"
+model: "claude-oauth/claude-opus-5-6#xhigh"
 permissions:
   - { action: "edit", resource: "*", effect: "deny" }
   - { action: "shell", resource: "*", effect: "deny" }

@@ -1,7 +1,7 @@
 ---
 description: "AIが読んで従うルール文書（AGENTS.md・skills/**.md・src/agents.ts）の usability をレビューする。初見の実行者として、手順の実行可能性・矛盾・曖昧さを検出する（design g-mwfltxyt）。判断nodeなので sonnet を使う。コードは書かない"
 mode: all
-model: "claude-oauth/claude-sonnet-5-5"
+model: "claude-oauth/claude-sonnet-5-6"
 permissions:
   - { action: "edit", resource: "*", effect: "deny" }
   - { action: "shell", resource: "*", effect: "deny" }

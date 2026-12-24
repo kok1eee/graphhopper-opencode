@@ -1,7 +1,7 @@
 ---
 description: "designing の設計案候補。1 案に固定したくないときに N 並列で決定記録のドラフトを作る（任意。モデルは .graphhopper/config.json の agents で設定）。採点と選択は呼び出し側と graphhopper-advisor が行う"
 mode: all
-model: "claude-oauth/claude-sonnet-5-5"
+model: "claude-oauth/claude-sonnet-5-6"
 permissions:
   - { action: "edit", resource: "*", effect: "deny" }
   - { action: "shell", resource: "*", effect: "deny" }

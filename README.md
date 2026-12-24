@@ -38,7 +38,7 @@ bun test && npx tsc --noEmit && ael check   # eval (must stay green)
 Model assignment (who runs on what) lives in two tables, global
 `~/.config/opencode/graphhopper.json` and project `.graphhopper/config.json`
 (project wins per-agent). A value can carry a reasoning-effort variant as
-`provider/model#variant` (e.g. `claude-oauth/claude-opus-5-5#xhigh`); the bake
+`provider/model#variant` (e.g. `claude-oauth/claude-opus-5-6#xhigh`); the bake
 writes it into the agent frontmatter and `model_allow` / `model_deny` still match
 on `provider/model` (the variant is ignored by the policy). The bake does not
 check variants against the provider catalog (no network at bake time), so an
@@ -64,7 +64,7 @@ graft build
 Headless smoke tests (all verified 2026-10-06/07):
 
 ```sh
-opencode run --standalone --model claude-oauth/claude-sonnet-5-5 \
+opencode run --standalone --model claude-oauth/claude-sonnet-5-6 \
   --title ping "Call graphhopper_status and reply with ONLY its raw output."
 ```
 

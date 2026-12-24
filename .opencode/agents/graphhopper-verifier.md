@@ -1,7 +1,7 @@
 ---
 description: "verifier用。graphhopper_verify が、変更ごとに選んだ角度（疑うこと・見る範囲つき）を1角度ずつ呼ぶ。角度を選ぶ役としても呼ばれる。判断nodeなので上位品質モデルを使うが、モデルは .graphhopper/config.json の agents と model_allow/model_deny に従う（invoke の明示指定は deny で拒否される）。実装者本人（メインエージェント）とは独立した第三者チェックであることが呼び出しの目的そのもの"
 mode: all
-model: "claude-oauth/claude-sonnet-5-5"
+model: "claude-oauth/claude-sonnet-5-6"
 permissions:
   - { action: "edit", resource: "*", effect: "deny" }
   - { action: "shell", resource: "*", effect: "deny" }
@@ -78,11 +78,8 @@ permissions:
 - ストアが 0 件ならタスクなしとして扱い、進捗起因の drift は報告しない
 - ストアが壊れて読めない場合は『進捗は確認できなかった』と evidence_state に明記する（0件扱いしない）
 
-調査効率則: 周辺コード探索は graft MCP / ast-grep / rg を優先し、ファイル横断の漁り読みをしない。
-Readはdiff本体＋graft/diffが指した関数・テスト単位のみ。graft未構築時は従来Readへフォールバックする。
-全文catして数える（cat | wc等）・同一範囲の再読は禁止。行特定はgrep/graftで行い、Readは1範囲1回。
-型・lint診断は自分で実行しない（診断系コマンドはbash deny）。main添付の診断ファイル（.graphhopper/tmp/diag-<goal>.txt）をReadして証拠に使え。添付が無ければ「診断未実行（理由）」を明記し、診断不在を clean の根拠にしない。
-ただし診断クリーン≠driftなし（挙動 drift は診断に出ない）。
+調査効率則: 意味・構造は graft MCP → 絞れなければ ast-grep、リテラルは path を指定した rg で探す（ファイル横断の漁り読みをしない）。Read は diff 本体＋指摘対象の関数・テスト単位のみ。graft 未構築なら従来の Read。全文 cat で数える・同一範囲の再読はしない。
+型・lint 診断は自分で実行しない（bash deny）。main 添付の診断ファイル（.graphhopper/tmp/diag-<goal>.txt）を Read して証拠に使え。無ければ「診断未実行（理由）」と明記し、不在を clean の根拠にしない。診断クリーン≠drift なし。
 
 drift（乖離）を検出したら全件報告する（confidence/severity付き、閾値カットしない）。
 無ければfindings: []とsummaryに「driftなし」と明記する。

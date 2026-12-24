@@ -220,7 +220,7 @@ export const GRAPHHOPPER_AGENTS: Record<string, V2AgentDef> = {
     description:
       "気軽な相談専用。designing で判断の第二意見を取りたいときに使う（任意。モデルは .graphhopper/config.json の agents で設定）。stuck時はgraphhopper-oracle（advisorで代替しない）。最終決定は呼び出し側",
     mode: "all",
-    model: { providerID: "claude-oauth", model: "claude-opus-5-5" },
+    model: { providerID: "claude-oauth", model: "claude-opus-5-6" },
     temperature: 0.2,
     bash: SEARCH_ONLY_BASH,
     system: [
@@ -242,7 +242,7 @@ export const GRAPHHOPPER_AGENTS: Record<string, V2AgentDef> = {
     description:
       "designing の設計案候補。1 案に固定したくないときに N 並列で決定記録のドラフトを作る（任意。モデルは .graphhopper/config.json の agents で設定）。採点と選択は呼び出し側と graphhopper-advisor が行う",
     mode: "all",
-    model: { providerID: "claude-oauth", model: "claude-sonnet-5-5" },
+    model: { providerID: "claude-oauth", model: "claude-sonnet-5-6" },
     temperature: 0.4,
     bash: SEARCH_ONLY_BASH,
     system: [
@@ -272,7 +272,7 @@ export const GRAPHHOPPER_AGENTS: Record<string, V2AgentDef> = {
     description:
       "AIが読んで従うルール文書（AGENTS.md・skills/**.md・src/agents.ts）の usability をレビューする。初見の実行者として、手順の実行可能性・矛盾・曖昧さを検出する（design g-mwfltxyt）。判断nodeなので sonnet を使う。コードは書かない",
     mode: "all",
-    model: { providerID: "claude-oauth", model: "claude-sonnet-5-5" },
+    model: { providerID: "claude-oauth", model: "claude-sonnet-5-6" },
     temperature: 0.1,
     bash: SEARCH_ONLY_BASH,
     system: [
@@ -337,7 +337,7 @@ export const GRAPHHOPPER_AGENTS: Record<string, V2AgentDef> = {
     description:
       "verifier用。graphhopper_verify が、変更ごとに選んだ角度（疑うこと・見る範囲つき）を1角度ずつ呼ぶ。角度を選ぶ役としても呼ばれる。判断nodeなので上位品質モデルを使うが、モデルは .graphhopper/config.json の agents と model_allow/model_deny に従う（invoke の明示指定は deny で拒否される）。実装者本人（メインエージェント）とは独立した第三者チェックであることが呼び出しの目的そのもの",
     mode: "all",
-    model: { providerID: "claude-oauth", model: "claude-sonnet-5-5" },
+    model: { providerID: "claude-oauth", model: "claude-sonnet-5-6" },
     temperature: 0.2,
     bash: VERIFIER_BASH,
     system: [
